@@ -2,6 +2,7 @@
 // Module pur (aucun accès disque) : facile à tester.
 
 import path from 'node:path';
+import { saturationLut } from './saturation.js';
 
 const num = (n) => String(Math.round(n * 1000) / 1000);
 const even = (n) => Math.max(2, Math.floor(n / 2) * 2);
@@ -30,7 +31,7 @@ export function regionToPixels(region, width, height) {
   return { x, y, w, h };
 }
 
-function censorFilters(region, index, input, video) {
+function censorFilters(region, index, input, video, lutFor) {
   const { x, y, w, h } = regionToPixels(region, video.width, video.height);
   const out = `[vc${index}]`;
   const enable = enableFor(region);
@@ -42,7 +43,7 @@ function censorFilters(region, index, input, video) {
   let effect;
   if (region.mode === 'saturate') {
     // le contenu reste visible : seules les couleurs sont saturées
-    effect = `crop=${w}:${h}:${x}:${y},hue=s=${num(region.intensity)}`;
+    effect = `crop=${w}:${h}:${x}:${y},lut3d=file=${quoteFilterValue(lutFor(region.intensity))}`;
   } else if (region.mode === 'pixelate') {
     const block = Math.max(8, Math.round(Math.min(w, h) / 10));
     const pw = Math.max(1, Math.round(w / block));
@@ -108,10 +109,27 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
     args.push('-i', music.path);
   }
 
-  // ---------- Vidéo : censure d'abord, textes ensuite (le texte n'est pas flouté) ----------
+  // Une table de couleurs (.cube) par niveau de saturation utilisé
+  const luts = new Map();
+  const lutFor = (level) => {
+    const key = num(level);
+    if (!luts.has(key)) {
+      const file = path.join(tmpDir, `saturation-${key}.cube`);
+      files.push({ path: file, content: saturationLut(level) });
+      luts.set(key, file);
+    }
+    return luts.get(key);
+  };
+
+  // ---------- Vidéo : saturation globale, puis zones, puis textes (le texte reste net) ----------
   let cur = '[0:v]';
+  const sat = project.saturation;
+  if (sat.enabled) {
+    graph.push(`${cur}lut3d=file=${quoteFilterValue(lutFor(sat.level))}:${enableFor(sat)}[vsat]`);
+    cur = '[vsat]';
+  }
   project.censors.forEach((region, i) => {
-    const { out, parts } = censorFilters(region, i, cur, video);
+    const { out, parts } = censorFilters(region, i, cur, video, lutFor);
     graph.push(...parts);
     cur = out;
   });

@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent as RPointerEvent, type RefObject } 
 import type { CensorItem, Media, Project, Selection, TextItem } from '../types';
 import { clamp, isActive } from '../utils';
 import { CensorCanvas } from './CensorCanvas';
+import { saturationFilter } from '../saturation';
 
 export type Tool = 'select' | 'censor';
 
@@ -72,14 +73,17 @@ export function Preview(props: Props) {
 
   const isSel = (kind: string, id: string) => selection?.kind === kind && selection.id === id;
 
+  const sat = project.saturation;
+  const baseFilter = sat.enabled && isActive(sat, currentTime) ? saturationFilter(sat.level) : '';
+
   // Largeur maximale pour que la vidéo tienne dans la hauteur disponible
   const ratio = video.width / video.height || 16 / 9;
 
   return (
     <div className="preview-wrap">
       <div className="preview" style={{ aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` }}>
-        <video ref={videoRef} src={src} playsInline preload="auto" crossOrigin="anonymous" />
-        <CensorCanvas videoRef={videoRef} video={video} censors={project.censors} currentTime={currentTime} />
+        <video ref={videoRef} src={src} playsInline preload="auto" crossOrigin="anonymous" style={{ filter: baseFilter || undefined }} />
+        <CensorCanvas videoRef={videoRef} video={video} censors={project.censors} currentTime={currentTime} baseFilter={baseFilter} />
         <div
           ref={overlayRef}
           className={`overlay tool-${tool}`}

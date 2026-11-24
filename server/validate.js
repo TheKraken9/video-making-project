@@ -63,7 +63,7 @@ export function validateProject(input, duration) {
     w: number(c?.w, 1, 100, 20),
     h: number(c?.h, 1, 100, 20),
     mode: oneOf(c?.mode, ['saturate', 'blur', 'pixelate', 'black'], 'saturate'),
-    intensity: number(c?.intensity, 1, 10, 3),
+    intensity: number(c?.intensity, 1, 10, 7),
     ...timeRange(c ?? {}, duration, `Zone ${i + 1}`),
   }));
 
@@ -71,6 +71,13 @@ export function validateProject(input, duration) {
     mode: oneOf(b?.mode, ['beep', 'mute'], 'beep'),
     ...timeRange(b ?? {}, duration, `Bip ${i + 1}`),
   }));
+
+  const sat = input.saturation ?? {};
+  const saturation = {
+    enabled: Boolean(sat.enabled),
+    level: number(sat.level, 1, 10, 7),
+    ...(sat.enabled ? timeRange(sat, duration, 'Saturation') : { start: 0, end: duration }),
+  };
 
   const m = input.music ?? {};
   const music = {
@@ -85,6 +92,7 @@ export function validateProject(input, duration) {
     texts,
     censors,
     bleeps,
+    saturation,
     music,
     originalVolume: number(input.originalVolume, 0, 2, 1),
     beepVolume: number(input.beepVolume, 0, 1, 0.3),

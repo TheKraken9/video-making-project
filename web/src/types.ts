@@ -52,6 +52,14 @@ export interface MusicSettings {
   fadeOut: number;
 }
 
+export interface SaturationSettings {
+  enabled: boolean;
+  /** 1 = léger, 10 = maximum */
+  level: number;
+  start: number;
+  end: number;
+}
+
 export interface Project {
   texts: TextItem[];
   censors: CensorItem[];
@@ -59,6 +67,7 @@ export interface Project {
   music: MusicSettings;
   originalVolume: number;
   beepVolume: number;
+  saturation: SaturationSettings;
 }
 
 export interface Job {

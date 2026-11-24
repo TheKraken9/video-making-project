@@ -4,7 +4,8 @@ Petite application web pour retoucher une vidéo :
 
 - **Musique de fond** : volume, point de départ, boucle, fondu de fin, mixée avec le son d'origine (réglable).
 - **Textes** incrustés : placement à la souris, taille, couleur, contour, fond sombre, plage de temps.
-- **Censure de l'image** : zones dessinées sur la vidéo (ou la vidéo entière). Par défaut, une zone est **saturée** : le contenu reste visible, seules les couleurs sont poussées (intensité ×1 à ×10). Le **flou**, la **pixellisation** et le **rectangle noir** restent disponibles. Chaque zone a sa propre plage de temps. La censure est appliquée *avant* les textes, qui restent donc lisibles.
+- **Saturation de la vidéo** : effet appliqué à toute l'image (sur toute la durée ou une période choisie). Les couleurs sont poussées jusqu'à l'écrêtage, les blancs sont brûlés, mais le contenu reste visible. L'intensité va de 1 à 10. Le rendu passe par une table de couleurs 3D (`lut3d`) calculée avec la même formule que l'aperçu du navigateur (`brightness` → `contrast` → `saturate`), donc l'export correspond à ce qu'on voit.
+- **Zones (optionnel)** : rectangles dessinés sur la vidéo, en saturation, flou, pixellisation ou noir, chacun sur sa période. Les textes sont ajoutés en dernier et restent nets.
 - **Censure du son** : passages remplacés par un **bip** ou du **silence**.
 - **Nouvelle empreinte numérique** : chaque export est réencodé (H.264/AAC), les métadonnées d'origine sont supprimées et un identifiant unique est inscrit. L'empreinte SHA-256 d'origine et la nouvelle sont affichées après l'export.
 - Aperçu en direct dans le navigateur (zones censurées, textes, musique, bips), timeline, raccourcis clavier. Fonctionne aussi sur mobile.
@@ -15,7 +16,7 @@ Petite application web pour retoucher une vidéo :
 | --- | --- |
 | Interface | React 19 + TypeScript, Vite |
 | API | Node.js (≥ 20) + Express 5, Multer pour l'envoi de fichiers |
-| Rendu | FFmpeg (`filter_complex` : `hue`, `boxblur`, `scale`, `drawbox`, `drawtext`, `amix`, `sine`…) |
+| Rendu | FFmpeg (`filter_complex` : `lut3d`, `boxblur`, `scale`, `drawbox`, `drawtext`, `amix`, `sine`…) |
 
 ## Prérequis
 
@@ -72,6 +73,7 @@ Il y a des tests unitaires sur la validation et la construction de la commande F
 server/
   app.js            routes HTTP (envoi, rendu, téléchargement, nettoyage)
   buildCommand.js   construction de la commande FFmpeg (module pur, testé)
+  saturation.js     effet saturé (paramètres + table de couleurs .cube)
   validate.js       validation / bornage du projet envoyé par le client
   jobs.js           file de rendus avec progression
   media.js          ffprobe, police, SHA-256

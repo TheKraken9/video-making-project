@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { CensorItem, Media } from '../types';
+import { saturationFilter } from '../saturation';
 import { isActive } from '../utils';
 
 /**
@@ -11,8 +12,10 @@ export function CensorCanvas(props: {
   video: Media;
   censors: CensorItem[];
   currentTime: number;
+  /** effet appliqué à toute la vidéo (saturation globale), '' sinon */
+  baseFilter: string;
 }) {
-  const { videoRef, video, censors, currentTime } = props;
+  const { videoRef, video, censors, currentTime, baseFilter } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const smallRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -61,7 +64,7 @@ export function CensorCanvas(props: {
 
       if (c.mode === 'saturate') {
         // équivalent du filtre hue=s=… de FFmpeg
-        ctx.filter = `saturate(${c.intensity})`;
+        ctx.filter = `${baseFilter} ${saturationFilter(c.intensity)}`;
         ctx.drawImage(v, x, y, w, h, dx, dy, dw, dh);
       } else if (c.mode === 'black') {
         ctx.fillStyle = '#000';
@@ -75,6 +78,7 @@ export function CensorCanvas(props: {
         small.height = ph;
         const sctx = small.getContext('2d')!;
         sctx.imageSmoothingQuality = 'high';
+        sctx.filter = baseFilter || 'none';
         sctx.drawImage(v, x, y, w, h, 0, 0, pw, ph);
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(small, 0, 0, pw, ph, dx, dy, dw, dh);
@@ -86,12 +90,12 @@ export function CensorCanvas(props: {
         const sy = Math.max(0, y - m);
         const sw = Math.min(vw, x + w + m) - sx;
         const sh = Math.min(vh, y + h + m) - sy;
-        ctx.filter = `blur(${radius * scale}px)`;
+        ctx.filter = `${baseFilter} blur(${radius * scale}px)`;
         ctx.drawImage(v, sx, sy, sw, sh, sx * scale, sy * scale, sw * scale, sh * scale);
       }
       ctx.restore();
     }
-  }, [videoRef, video, censors, currentTime, size]);
+  }, [videoRef, video, censors, currentTime, size, baseFilter]);
 
   return <canvas ref={canvasRef} className="censor-canvas" />;
 }

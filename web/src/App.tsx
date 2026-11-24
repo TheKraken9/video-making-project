@@ -8,13 +8,14 @@ import type { BleepItem, CensorItem, Media, Project, Selection, TextItem } from 
 import { clamp, uid } from './utils';
 import { usePreviewAudio } from './usePreviewAudio';
 
-const emptyProject = (): Project => ({
+const emptyProject = (duration = 0): Project => ({
   texts: [],
   censors: [],
   bleeps: [],
   music: { volume: 0.6, offset: 0, loop: true, fadeOut: 2 },
   originalVolume: 1,
   beepVolume: 0.3,
+  saturation: { enabled: false, level: 7, start: 0, end: duration },
 });
 
 type Tab = 'text' | 'censor' | 'audio' | 'export';
@@ -127,14 +128,14 @@ export function App() {
   };
 
   const addCensor = (rect: { x: number; y: number; w: number; h: number }) => {
-    const item: CensorItem = { id: uid(), ...rect, mode: 'saturate', intensity: 3, ...defaultRange(5) };
+    const item: CensorItem = { id: uid(), ...rect, mode: 'saturate', intensity: 7, ...defaultRange(5) };
     patch({ censors: [...project.censors, item] });
     setSelection({ kind: 'censor', id: item.id });
     setTool('select');
   };
 
   const addFullCensor = () => {
-    const item: CensorItem = { id: uid(), x: 0, y: 0, w: 100, h: 100, mode: 'saturate', intensity: 3, start: 0, end: duration };
+    const item: CensorItem = { id: uid(), x: 0, y: 0, w: 100, h: 100, mode: 'saturate', intensity: 7, start: 0, end: duration };
     patch({ censors: [...project.censors, item] });
     setSelection({ kind: 'censor', id: item.id });
     setTool('select');
@@ -151,7 +152,7 @@ export function App() {
     if (s) setTab(s.kind === 'text' ? 'text' : 'censor');
   };
 
-  if (!video) return <Welcome onVideo={(m) => (setVideo(m), setProject(emptyProject()), setMusic(null))} />;
+  if (!video) return <Welcome onVideo={(m) => (setVideo(m), setProject(emptyProject(m.duration)), setMusic(null))} />;
 
   const common = { project, duration, now: currentTime, selection, onSelect: select };
 
@@ -229,6 +230,7 @@ export function App() {
               onUpdateBleep={(id, p) => updateList('bleeps', id, p)}
               onDeleteBleep={(id) => removeItem({ kind: 'bleep', id })}
               onBeepVolume={(v) => patch({ beepVolume: v })}
+              onSaturation={(s) => patch({ saturation: { ...project.saturation, ...s } })}
             />
           )}
           {tab === 'audio' && <AudioPanel project={project} video={video} music={music} onMusic={setMusic} onChange={patch} />}

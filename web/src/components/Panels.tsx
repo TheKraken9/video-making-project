@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { uploadMedia } from '../api';
-import type { BleepItem, CensorItem, Media, Project, Selection, TextItem } from '../types';
+import type { BleepItem, CensorItem, Media, Project, SaturationSettings, Selection, TextItem } from '../types';
 import { formatTime } from '../utils';
 import { Field, Segmented, Slider, TimeRange, Toggle } from './fields';
 import type { Tool } from './Preview';
@@ -103,11 +103,53 @@ export function CensorPanel(props: Common & {
   onUpdateBleep: (id: string, patch: Partial<BleepItem>) => void;
   onDeleteBleep: (id: string) => void;
   onBeepVolume: (v: number) => void;
+  onSaturation: (patch: Partial<SaturationSettings>) => void;
 }) {
   const { project, duration, now, selection } = props;
   return (
     <div className="panel">
-      <h3>Zones censurées</h3>
+      <h3>Saturation de la vidéo</h3>
+      <div className={`card ${project.saturation.enabled ? 'open' : ''}`}>
+        <div className="card-head" onClick={() => props.onSaturation({ enabled: !project.saturation.enabled })}>
+          <div>
+            <div className="card-title">{project.saturation.enabled ? 'Effet saturé activé' : 'Effet saturé désactivé'}</div>
+            <div className="card-sub">Couleurs poussées à fond, le contenu reste visible</div>
+          </div>
+          <input
+            type="checkbox"
+            className="switch"
+            aria-label="Activer la saturation"
+            checked={project.saturation.enabled}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => props.onSaturation({ enabled: e.target.checked })}
+          />
+        </div>
+        {project.saturation.enabled && (
+          <div className="card-body">
+            <Slider
+              label="Intensité"
+              value={project.saturation.level}
+              min={1}
+              max={10}
+              step={0.5}
+              format={(v) => `${v} / 10`}
+              onChange={(v) => props.onSaturation({ level: v })}
+            />
+            <TimeRange
+              start={project.saturation.start}
+              end={project.saturation.end}
+              duration={duration}
+              now={now}
+              onChange={(r) => props.onSaturation(r)}
+            />
+            <button type="button" className="ghost small" onClick={() => props.onSaturation({ start: 0, end: duration })}>
+              ↔ Toute la durée
+            </button>
+          </div>
+        )}
+      </div>
+
+      <h3>Zones (optionnel)</h3>
       <button
         type="button"
         className={`block ${props.tool === 'censor' ? 'primary' : ''}`}
@@ -118,7 +160,7 @@ export function CensorPanel(props: Common & {
       <button type="button" className="block" onClick={props.onFullCensor}>
         ▣ Toute la vidéo
       </button>
-      {project.censors.length === 0 && <p className="empty">Dessine une zone (ou prends toute la vidéo) : par défaut ses couleurs sont fortement saturées, le contenu reste visible.</p>}
+      {project.censors.length === 0 && <p className="empty">Pour ne traiter qu'une partie de l'image : dessine une zone (saturée par défaut, ou floutée, pixellisée, noire).</p>}
       {project.censors.map((c, i) => (
         <Card
           key={c.id}
@@ -136,7 +178,7 @@ export function CensorPanel(props: Common & {
               min={1}
               max={10}
               step={0.5}
-              format={(v) => `×${v}`}
+              format={(v) => `${v} / 10`}
               onChange={(v) => props.onUpdateCensor(c.id, { intensity: v })}
             />
           )}

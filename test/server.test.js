@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { buildRenderArgs, regionToPixels } from '../server/buildCommand.js';
+import { saturationLut } from '../server/saturation.js';
 import { createApp } from '../server/app.js';
 import { probe } from '../server/media.js';
 import { ValidationError, validateProject } from '../server/validate.js';
@@ -23,7 +24,7 @@ describe('validateProject', () => {
 
   test('borne les valeurs et rejette les plages vides', () => {
     const p = base({ censors: [{ x: -10, y: 50, w: 500, h: 10, start: 2, end: 99, mode: 'nope' }] });
-    assert.deepEqual(p.censors[0], { x: 0, y: 50, w: 100, h: 10, mode: 'saturate', intensity: 3, start: 2, end: 10 });
+    assert.deepEqual(p.censors[0], { x: 0, y: 50, w: 100, h: 10, mode: 'saturate', intensity: 7, start: 2, end: 10 });
     assert.throws(() => base({ bleeps: [{ start: 5, end: 5 }] }), ValidationError);
     assert.throws(() => base({ texts: [{ text: '   ' }] }), ValidationError);
     assert.equal(base({ texts: [{ text: 'Salut 👋🏽 à tous 🇫🇷' }] }).texts[0].text, 'Salut  à tous');
@@ -56,12 +57,37 @@ describe('buildRenderArgs', () => {
     assert.deepEqual(files, [{ path: path.join('/tmp/x', 'text-0.txt'), content: "C'est 100% : OK" }]);
   });
 
-  test('saturation : contenu visible, couleurs saturées sur la zone', () => {
-    const p = base({ censors: [{ x: 0, y: 0, w: 100, h: 100, start: 0, end: 10, mode: 'saturate', intensity: 4 }] });
-    const f = filterOf(build(p).args);
-    assert.match(f, /crop=1280:720:0:0,hue=s=4\[ve0\]/);
-    assert.match(f, /overlay=0:0:enable='between\(t,0,10\)'/);
-    assert.doesNotMatch(f, /boxblur|drawbox/);
+  test('saturation de toute la vidéo : table de couleurs, avant les zones et les textes', () => {
+    const p = base({
+      saturation: { enabled: true, level: 7, start: 1, end: 9 },
+      censors: [{ x: 0, y: 0, w: 50, h: 50, start: 0, end: 10, mode: 'saturate', intensity: 7 }],
+      texts: [{ text: 'Salut', start: 0, end: 5 }],
+    });
+    const { args, files } = build(p);
+    const f = filterOf(args);
+    assert.match(f, /^\[0:v\]lut3d=file='\/tmp\/x\/saturation-7.cube':enable='between\(t,1,9\)'\[vsat\]/);
+    assert.match(f, /\[vsat\]split=2/);
+    assert.ok(f.indexOf('drawtext') > f.indexOf('lut3d'));
+    // même niveau => une seule table générée
+    const luts = files.filter((x) => x.path.endsWith('.cube'));
+    assert.equal(luts.length, 1);
+    assert.match(luts[0].content, /^LUT_3D_SIZE 33\n/);
+  });
+
+  test('saturation désactivée : aucun filtre de couleur', () => {
+    const f = filterOf(build(base({ saturation: { enabled: false, level: 7 } })).args);
+    assert.doesNotMatch(f, /lut3d/);
+  });
+
+  test('table de couleurs : blancs brûlés, gris neutres, couleurs poussées', () => {
+    const rows = saturationLut(7, 2).trim().split('\n').slice(1).map((l) => l.split(' ').map(Number));
+    // ordre .cube : rouge varie le plus vite → [noir, rouge, vert, jaune, bleu, magenta, cyan, blanc]
+    assert.deepEqual(rows[0], [0, 0, 0]);
+    assert.deepEqual(rows[7], [1, 1, 1]);
+    assert.deepEqual(rows[1], [1, 0, 0]);
+    // un mur clair légèrement chaud devient blanc (blancs brûlés)
+    const wall = saturationLut(7, 33).trim().split('\n')[1 + 28 + 28 * 33 + 27 * 33 * 33].split(' ').map(Number);
+    assert.deepEqual(wall, [1, 1, 1]);
   });
 
   test('bips : son coupé et bip généré', () => {
@@ -144,6 +170,7 @@ describe('rendu réel avec FFmpeg', () => {
           { x: 0, y: 0, w: 100, h: 100, start: 0, end: 3, mode: 'saturate', intensity: 5 },
         ],
         bleeps: [{ start: 1, end: 1.5, mode: 'beep' }],
+        saturation: { enabled: true, level: 7, start: 0, end: 3 },
       }),
     });
     assert.equal(res.status, 202);
