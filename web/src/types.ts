@@ -65,10 +65,17 @@ export interface SaturationSettings {
 }
 
 /** Coupe (temps de la vidéo d'origine) et vitesse de lecture. */
+export type Aspect = 'original' | '9:16' | '1:1' | '4:5';
+
 export interface EditSettings {
   trimStart: number;
   trimEnd: number;
   speed: number;
+  /** format de sortie (recadrage) */
+  aspect: Aspect;
+  /** position du cadre sur l'axe rogné, en % (50 = centré) */
+  posX: number;
+  posY: number;
 }
 
 export interface Project {

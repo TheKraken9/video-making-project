@@ -734,3 +734,26 @@ input[type='range'] {
 .tabs button {
   font-size: 13px;
 }
+
+.preview-wrap {
+  position: relative;
+}
+.preview-warning {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  max-width: calc(100% - 16px);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(255, 84, 112, 0.92);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.text-overlay.overflow {
+  outline: 2px dashed var(--danger);
+  outline-offset: 4px;
+}

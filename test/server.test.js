@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { atempoChain, buildRenderArgs, regionToPixels } from '../server/buildCommand.js';
 import { saturationLut } from '../server/saturation.js';
+import { cropRect, outputSize } from '../server/frame.js';
 import { createApp } from '../server/app.js';
 import { probe } from '../server/media.js';
 import { ValidationError, validateProject } from '../server/validate.js';
@@ -122,6 +123,29 @@ describe('buildRenderArgs', () => {
     assert.match(filterOf(build(fast, { video: { ...video, fps: 60 } }).args), /setpts=\(PTS-STARTPTS\)\/4,fps=60/);
   });
 
+  test('recadrage 9:16 : zone gardée, mise à l\'échelle, positions sur l\'image verticale', () => {
+    assert.deepEqual(cropRect(1280, 720, '9:16'), { x: 437, y: 0, w: 406, h: 720 });
+    assert.deepEqual(cropRect(1280, 720, '9:16', 0), { x: 0, y: 0, w: 406, h: 720 });
+    assert.deepEqual(cropRect(1280, 720, '9:16', 100), { x: 874, y: 0, w: 406, h: 720 });
+    // vidéo déjà plus étroite que 4:5 : on rogne en hauteur
+    assert.deepEqual(cropRect(720, 1600, '4:5', 50, 0), { x: 0, y: 0, w: 720, h: 900 });
+    assert.deepEqual(cropRect(1280, 720, 'original'), { x: 0, y: 0, w: 1280, h: 720 });
+    assert.deepEqual(outputSize(406, 720, '9:16'), { width: 1080, height: 1920 });
+
+    const p = validateProject(
+      {
+        edit: { aspect: '9:16', posX: 0 },
+        texts: [{ text: 'A', size: 5, start: 0, end: 1 }],
+        censors: [{ x: 0, y: 0, w: 50, h: 50, start: 0, end: 1, mode: 'black' }],
+      },
+      10,
+    );
+    const f = filterOf(build(p).args);
+    assert.match(f, /setpts=\(PTS-STARTPTS\)\/1,crop=406:720:0:0,scale=1080:1920:flags=lanczos,setsar=1\[vcut\]/);
+    assert.match(f, /drawbox=x=0:y=0:w=540:h=960/, 'zone en % du cadre 1080x1920');
+    assert.match(f, /fontsize=96/, 'taille du texte relative à la hauteur 1920');
+  });
+
   test('atempo : enchaînement pour les vitesses lentes', () => {
     assert.deepEqual(atempoChain(1), []);
     assert.deepEqual(atempoChain(0.25), ['atempo=0.5', 'atempo=0.5']);
@@ -189,7 +213,7 @@ describe('rendu réel avec FFmpeg', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         videoId: v.id,
-        edit: { trimStart: 0.5, trimEnd: 3, speed: 1.25 },
+        edit: { trimStart: 0.5, trimEnd: 3, speed: 1.25, aspect: '9:16', posX: 30 },
         music: { id: m.id, volume: 0.5, loop: true, fadeOut: 1, speed: 0.8 },
         texts: [{ text: 'Bonjour\nà tous', x: 50, y: 80, size: 8, box: true, start: 0, end: 2 }],
         censors: [
@@ -217,6 +241,7 @@ describe('rendu réel avec FFmpeg', () => {
     writeFileSync(out, Buffer.from(await dl.arrayBuffer()));
     const info = await probe(out);
     assert.equal(info.hasAudio, true);
+    assert.deepEqual([info.width, info.height], [1080, 1920]);
     // (3 - 0,5) / 1,25 = 2 s
     assert.ok(Math.abs(info.duration - 2) < 0.15, `durée ${info.duration}`);
     const tags = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', out]).toString();

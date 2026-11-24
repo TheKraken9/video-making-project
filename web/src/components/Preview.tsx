@@ -1,8 +1,9 @@
-import { useRef, useState, type PointerEvent as RPointerEvent, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type RefObject } from 'react';
 import type { CensorItem, Media, Project, Selection, TextItem } from '../types';
 import { clamp, isActive } from '../utils';
 import { CensorCanvas } from './CensorCanvas';
 import { saturationFilter } from '../saturation';
+import { cropRect, outputSize } from '../frame';
 
 export type Tool = 'select' | 'censor';
 
@@ -77,13 +78,40 @@ export function Preview(props: Props) {
   const baseFilter = sat.enabled && isActive(sat, currentTime) ? saturationFilter(sat.level) : '';
 
   // Largeur maximale pour que la vidéo tienne dans la hauteur disponible
-  const ratio = video.width / video.height || 16 / 9;
+  const { aspect, posX, posY } = project.edit;
+  const crop = cropRect(video.width, video.height, aspect, posX, posY);
+  const out = outputSize(crop.w, crop.h, aspect);
+  const ratio = out.width / out.height || 16 / 9;
+
+  // Textes qui dépassent du cadre (fréquent en vertical) : signalés dans l'aperçu
+  const [overflowing, setOverflowing] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    const overlay = overlayRef.current;
+    if (!overlay) return;
+    const box = overlay.getBoundingClientRect();
+    const ids = [...overlay.querySelectorAll<HTMLElement>('.text-overlay')]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.left < box.left - 1 || r.right > box.right + 1;
+      })
+      .map((el) => el.dataset.id!);
+    setOverflowing((cur) => (cur.join() === ids.join() ? cur : ids));
+  });
 
   return (
     <div className="preview-wrap">
+      {overflowing.length > 0 && (
+        <div className="preview-warning">⚠ Un texte dépasse du cadre : réduis sa taille ou ajoute un retour à la ligne.</div>
+      )}
       <div className="preview" style={{ aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` }}>
-        <video ref={videoRef} src={src} playsInline preload="auto" crossOrigin="anonymous" style={{ filter: baseFilter || undefined }} />
-        <CensorCanvas videoRef={videoRef} video={video} censors={project.censors} currentTime={currentTime} baseFilter={baseFilter} />
+        <video ref={videoRef} src={src} playsInline preload="auto" crossOrigin="anonymous" style={{
+            filter: baseFilter || undefined,
+            // recadrage : même zone que le crop FFmpeg
+            objectFit: aspect === 'original' ? 'contain' : 'cover',
+            objectPosition: `${posX}% ${posY}%`,
+          }}
+        />
+        <CensorCanvas videoRef={videoRef} crop={crop} outScale={out.width / crop.w} censors={project.censors} currentTime={currentTime} baseFilter={baseFilter} />
         <div
           ref={overlayRef}
           className={`overlay tool-${tool}`}
@@ -128,7 +156,8 @@ export function Preview(props: Props) {
             return (
               <div
                 key={t.id}
-                className={`text-overlay ${t.box ? 'boxed' : ''} ${t.outline ? 'outlined' : ''} ${active ? '' : 'inactive'} ${sel ? 'selected' : ''}`}
+                data-id={t.id}
+                className={`text-overlay ${overflowing.includes(t.id) ? 'overflow' : ''} ${t.box ? 'boxed' : ''} ${t.outline ? 'outlined' : ''} ${active ? '' : 'inactive'} ${sel ? 'selected' : ''}`}
                 style={{ left: `${t.x}%`, top: `${t.y}%`, fontSize: `${t.size}cqh`, color: t.color }}
                 onPointerDown={(e) => {
                   if (tool !== 'select') return;

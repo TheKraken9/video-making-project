@@ -2,6 +2,7 @@
 // Module pur (aucun accès disque) : facile à tester.
 
 import path from 'node:path';
+import { cropRect, outputSize } from './frame.js';
 import { saturationLut } from './saturation.js';
 
 const num = (n) => String(Math.round(n * 1000) / 1000);
@@ -111,7 +112,10 @@ function textFilter(text, textFile, fontFile, video) {
  */
 export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fontFile, fingerprintId }) {
   const D = project.duration; // durée de la vidéo finale
-  const { trimStart, trimEnd, speed } = project.edit;
+  const { trimStart, trimEnd, speed, aspect, posX, posY } = project.edit;
+  // Image après recadrage : toutes les positions en % s'y rapportent
+  const crop = cropRect(video.width, video.height, aspect, posX, posY);
+  const frame = outputSize(crop.w, crop.h, aspect);
   const files = [];
   const graph = [];
 
@@ -134,6 +138,9 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
   // ---------- Vidéo : coupe + vitesse, puis saturation, zones et textes (le texte reste net) ----------
   const base = [`trim=start=${num(trimStart)}:end=${num(trimEnd)}`, `setpts=(PTS-STARTPTS)/${num(speed)}`];
   if (video.fps && video.fps * speed > 60) base.push('fps=60'); // évite les cadences absurdes en accéléré
+  if (aspect !== 'original') {
+    base.push(`crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`, `scale=${frame.width}:${frame.height}:flags=lanczos`, 'setsar=1');
+  }
   graph.push(`[0:v]${base.join(',')}[vcut]`);
   let cur = '[vcut]';
   const sat = project.saturation;
@@ -142,7 +149,7 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
     cur = '[vsat]';
   }
   project.censors.forEach((region, i) => {
-    const { out, parts } = censorFilters(region, i, cur, video, lutFor);
+    const { out, parts } = censorFilters(region, i, cur, frame, lutFor);
     graph.push(...parts);
     cur = out;
   });
@@ -151,7 +158,7 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
   project.texts.forEach((text, i) => {
     const textFile = path.join(tmpDir, `text-${i}.txt`);
     files.push({ path: textFile, content: text.text });
-    videoChain.push(textFilter(text, textFile, fontFile, video));
+    videoChain.push(textFilter(text, textFile, fontFile, frame));
   });
   videoChain.push('scale=trunc(iw/2)*2:trunc(ih/2)*2', 'format=yuv420p');
   graph.push(`${cur}${videoChain.join(',')}[vout]`);

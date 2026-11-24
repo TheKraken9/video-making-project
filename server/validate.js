@@ -48,7 +48,14 @@ export function validateProject(input, sourceDuration, musicDuration = Infinity)
   const trimStart = number(e.trimStart, 0, sourceDuration, 0);
   const trimEnd = number(e.trimEnd, 0, sourceDuration, sourceDuration);
   if (trimEnd - trimStart < 0.2) throw new ValidationError('Coupe : il faut garder au moins 0,2 s de vidéo.');
-  const edit = { trimStart, trimEnd, speed: number(e.speed, 0.25, 4, 1) };
+  const edit = {
+    trimStart,
+    trimEnd,
+    speed: number(e.speed, 0.25, 4, 1),
+    aspect: oneOf(e.aspect, ['original', '9:16', '1:1', '4:5'], 'original'),
+    posX: number(e.posX, 0, 100, 50),
+    posY: number(e.posY, 0, 100, 50),
+  };
   const duration = (trimEnd - trimStart) / edit.speed;
 
   const texts = list(input.texts, LIMITS.texts, 'Textes').map((t, i) => {

@@ -9,7 +9,7 @@ import { clamp, uid } from './utils';
 import { usePreviewAudio } from './usePreviewAudio';
 
 const emptyProject = (duration = 0): Project => ({
-  edit: { trimStart: 0, trimEnd: duration, speed: 1 },
+  edit: { trimStart: 0, trimEnd: duration, speed: 1, aspect: 'original', posX: 50, posY: 50 },
   texts: [],
   censors: [],
   bleeps: [],
@@ -174,7 +174,9 @@ export function App() {
   };
 
   const addText = (text = 'Mon texte') => {
-    const item: TextItem = { id: uid(), text, x: 50, y: 85, size: 7, color: '#ffffff', box: false, outline: true, ...defaultRange(Math.max(3, duration)) };
+    // taille par défaut plus petite sur une image étroite (vertical)
+    const size = project.edit.aspect === 'original' && video!.width >= video!.height ? 7 : 4;
+    const item: TextItem = { id: uid(), text, x: 50, y: 85, size, color: '#ffffff', box: false, outline: true, ...defaultRange(Math.max(3, duration)) };
     patch({ texts: [...project.texts, item] });
     setSelection({ kind: 'text', id: item.id });
   };
@@ -264,6 +266,7 @@ export function App() {
           </nav>
           {tab === 'edit' && (
             <EditPanel
+              video={video}
               edit={project.edit}
               sourceDuration={video.duration}
               sourceNow={toSrc(currentTime)}

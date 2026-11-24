@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { uploadMedia } from '../api';
 import type { BleepItem, CensorItem, EditSettings, Media, Project, SaturationSettings, Selection, TextItem } from '../types';
+import { cropAxis, outputSize } from '../frame';
 import { formatTime } from '../utils';
 import { Field, Segmented, Slider, TimeRange, Toggle } from './fields';
 import type { Tool } from './Preview';
@@ -59,7 +60,15 @@ function SpeedControl({ label, value, onChange }: { label: string; value: number
   );
 }
 
+const ASPECT_OPTIONS = [
+  { value: 'original' as const, label: 'Origine' },
+  { value: '9:16' as const, label: '9:16' },
+  { value: '1:1' as const, label: '1:1' },
+  { value: '4:5' as const, label: '4:5' },
+];
+
 export function EditPanel(props: {
+  video: Media;
   edit: EditSettings;
   sourceDuration: number;
   /** position actuelle dans la vidéo d'origine */
@@ -67,10 +76,35 @@ export function EditPanel(props: {
   duration: number;
   onChange: (patch: Partial<EditSettings>) => void;
 }) {
-  const { edit, sourceDuration, sourceNow, duration, onChange } = props;
+  const { video, edit, sourceDuration, sourceNow, duration, onChange } = props;
   const trimmed = edit.trimStart > 0.01 || edit.trimEnd < sourceDuration - 0.01;
+  const axis = cropAxis(video.width, video.height, edit.aspect);
+  const out = outputSize(video.width, video.height, edit.aspect);
   return (
     <div className="panel">
+      <h3>Format</h3>
+      <Segmented value={edit.aspect} options={ASPECT_OPTIONS} onChange={(aspect) => onChange({ aspect })} />
+      {axis && (
+        <>
+          <Slider
+            label={axis === 'x' ? 'Position du cadre (gauche ↔ droite)' : 'Position du cadre (haut ↕ bas)'}
+            value={axis === 'x' ? edit.posX : edit.posY}
+            min={0}
+            max={100}
+            step={1}
+            format={(v) => (v === 50 ? 'centré' : `${Math.round(v)} %`)}
+            onChange={(v) => onChange(axis === 'x' ? { posX: v } : { posY: v })}
+          />
+          <button type="button" className="ghost small" onClick={() => onChange({ posX: 50, posY: 50 })}>
+            ⊙ Centrer
+          </button>
+        </>
+      )}
+      <p className="hint">
+        Export en {out.width}×{out.height}.{' '}
+        {edit.aspect !== 'original' && 'Les textes et les zones se placent sur l\'image recadrée.'}
+      </p>
+
       <h3>Vitesse de la vidéo</h3>
       <SpeedControl label="Vitesse (image + son d'origine)" value={edit.speed} onChange={(v) => onChange({ speed: v })} />
       <p className="hint">Le son garde sa hauteur normale, il est seulement accéléré ou ralenti.</p>
