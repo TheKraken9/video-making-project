@@ -1,25 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mediaUrl, uploadMedia } from './api';
 import { ExportPanel } from './components/ExportPanel';
-import { AudioPanel, CensorPanel, TextPanel } from './components/Panels';
+import { AudioPanel, CensorPanel, EditPanel, TextPanel } from './components/Panels';
 import { Preview, type Tool } from './components/Preview';
 import { Timeline } from './components/Timeline';
-import type { BleepItem, CensorItem, Media, Project, Selection, TextItem } from './types';
+import type { BleepItem, CensorItem, EditSettings, Media, Project, Selection, TextItem } from './types';
 import { clamp, uid } from './utils';
 import { usePreviewAudio } from './usePreviewAudio';
 
 const emptyProject = (duration = 0): Project => ({
+  edit: { trimStart: 0, trimEnd: duration, speed: 1 },
   texts: [],
   censors: [],
   bleeps: [],
-  music: { volume: 0.6, offset: 0, loop: true, fadeOut: 2 },
+  music: { volume: 0.6, offset: 0, end: null, speed: 1, loop: true, fadeOut: 2 },
   originalVolume: 1,
   beepVolume: 0.3,
   saturation: { enabled: false, level: 7, start: 0, end: duration },
 });
 
-type Tab = 'text' | 'censor' | 'audio' | 'export';
+type Tab = 'edit' | 'text' | 'censor' | 'audio' | 'export';
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'edit', label: 'Montage' },
   { id: 'text', label: 'Textes' },
   { id: 'censor', label: 'Censure' },
   { id: 'audio', label: 'Musique' },
@@ -37,7 +39,14 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  const duration = video?.duration ?? 0;
+  // Durée de la vidéo finale (après coupe et vitesse) : c'est l'échelle de la timeline
+  const { trimStart, trimEnd, speed } = project.edit;
+  const duration = video ? (trimEnd - trimStart) / speed : 0;
+  const editRef = useRef(project.edit);
+  editRef.current = project.edit;
+  const toOut = (src: number) => (src - editRef.current.trimStart) / editRef.current.speed;
+  const toSrc = (out: number) => editRef.current.trimStart + out * editRef.current.speed;
+
   usePreviewAudio(videoRef, music ? mediaUrl(music.id) : null, project, currentTime, duration, video?.id ?? null);
 
   // Position de lecture fluide pendant la lecture
@@ -45,19 +54,31 @@ export function App() {
     const v = videoRef.current;
     if (!v) return;
     let raf = 0;
+    const outNow = () => {
+      const e = editRef.current;
+      return clamp(toOut(v.currentTime), 0, (e.trimEnd - e.trimStart) / e.speed);
+    };
     const tick = () => {
-      setCurrentTime(v.currentTime);
+      // arrêt à la fin de la partie conservée
+      if (v.currentTime >= editRef.current.trimEnd) {
+        v.pause();
+        v.currentTime = editRef.current.trimEnd;
+      }
+      setCurrentTime(outNow());
       if (!v.paused) raf = requestAnimationFrame(tick);
     };
     const onPlay = () => {
+      const e = editRef.current;
+      if (v.currentTime >= e.trimEnd - 0.05 || v.currentTime < e.trimStart) v.currentTime = e.trimStart;
+      v.playbackRate = e.speed;
       setPlaying(true);
       tick();
     };
     const onPause = () => {
       setPlaying(false);
-      setCurrentTime(v.currentTime);
+      setCurrentTime(outNow());
     };
-    const onSeek = () => setCurrentTime(v.currentTime);
+    const onSeek = () => setCurrentTime(outNow());
     v.addEventListener('play', onPlay);
     v.addEventListener('pause', onPause);
     v.addEventListener('seeked', onSeek);
@@ -73,11 +94,42 @@ export function App() {
     (t: number) => {
       const v = videoRef.current;
       if (!v) return;
-      v.currentTime = clamp(t, 0, duration);
-      setCurrentTime(v.currentTime);
+      const out = clamp(t, 0, duration);
+      v.currentTime = toSrc(out);
+      setCurrentTime(out);
     },
     [duration],
   );
+
+  // Vitesse de lecture de l'aperçu
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.playbackRate = speed;
+  }, [speed, video]);
+
+  // Modifier la coupe / la vitesse : les éléments sont recalés sur la nouvelle durée
+  const setEdit = (change: Partial<EditSettings>) => {
+    setProject((cur) => {
+      const next = { ...cur.edit, ...change };
+      const oldD = (cur.edit.trimEnd - cur.edit.trimStart) / cur.edit.speed;
+      const D = (next.trimEnd - next.trimStart) / next.speed;
+      const fit = <T extends { start: number; end: number }>(it: T): T => {
+        const end = it.end >= oldD - 0.01 ? D : Math.min(it.end, D); // « jusqu'à la fin » suit la nouvelle fin
+        return { ...it, end, start: Math.min(it.start, Math.max(0, end - 0.1)) };
+      };
+      return {
+        ...cur,
+        edit: next,
+        texts: cur.texts.map(fit),
+        censors: cur.censors.map(fit),
+        bleeps: cur.bleeps.map(fit),
+        saturation: fit(cur.saturation),
+      };
+    });
+    const v = videoRef.current;
+    if (v && (v.currentTime < (change.trimStart ?? trimStart) || v.currentTime > (change.trimEnd ?? trimEnd))) {
+      v.currentTime = change.trimStart ?? trimStart;
+    }
+  };
 
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
@@ -121,8 +173,8 @@ export function App() {
     return { start, end: Math.min(duration, start + len) };
   };
 
-  const addText = () => {
-    const item: TextItem = { id: uid(), text: 'Mon texte', x: 50, y: 85, size: 7, color: '#ffffff', box: false, outline: true, ...defaultRange(Math.max(3, duration)) };
+  const addText = (text = 'Mon texte') => {
+    const item: TextItem = { id: uid(), text, x: 50, y: 85, size: 7, color: '#ffffff', box: false, outline: true, ...defaultRange(Math.max(3, duration)) };
     patch({ texts: [...project.texts, item] });
     setSelection({ kind: 'text', id: item.id });
   };
@@ -210,6 +262,15 @@ export function App() {
               </button>
             ))}
           </nav>
+          {tab === 'edit' && (
+            <EditPanel
+              edit={project.edit}
+              sourceDuration={video.duration}
+              sourceNow={toSrc(currentTime)}
+              duration={duration}
+              onChange={setEdit}
+            />
+          )}
           {tab === 'text' && (
             <TextPanel
               {...common}

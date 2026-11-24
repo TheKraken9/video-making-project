@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { uploadMedia } from '../api';
-import type { BleepItem, CensorItem, Media, Project, SaturationSettings, Selection, TextItem } from '../types';
+import type { BleepItem, CensorItem, EditSettings, Media, Project, SaturationSettings, Selection, TextItem } from '../types';
 import { formatTime } from '../utils';
 import { Field, Segmented, Slider, TimeRange, Toggle } from './fields';
 import type { Tool } from './Preview';
@@ -40,19 +40,149 @@ function Card(props: { title: string; subtitle: string; selected: boolean; onSel
 
 const span = (it: { start: number; end: number }) => `${formatTime(it.start)} → ${formatTime(it.end)}`;
 
+// ---------------------------------------------------------------- Montage
+
+const SPEED_PRESETS = [0.5, 1, 1.5, 2, 3];
+
+function SpeedControl({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <>
+      <Slider label={label} value={value} min={0.25} max={4} step={0.05} format={(v) => `×${Number(v.toFixed(2))}`} onChange={onChange} />
+      <div className="presets">
+        {SPEED_PRESETS.map((p) => (
+          <button key={p} type="button" className={`small ${Math.abs(value - p) < 0.01 ? 'primary' : ''}`} onClick={() => onChange(p)}>
+            ×{p}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function EditPanel(props: {
+  edit: EditSettings;
+  sourceDuration: number;
+  /** position actuelle dans la vidéo d'origine */
+  sourceNow: number;
+  duration: number;
+  onChange: (patch: Partial<EditSettings>) => void;
+}) {
+  const { edit, sourceDuration, sourceNow, duration, onChange } = props;
+  const trimmed = edit.trimStart > 0.01 || edit.trimEnd < sourceDuration - 0.01;
+  return (
+    <div className="panel">
+      <h3>Vitesse de la vidéo</h3>
+      <SpeedControl label="Vitesse (image + son d'origine)" value={edit.speed} onChange={(v) => onChange({ speed: v })} />
+      <p className="hint">Le son garde sa hauteur normale, il est seulement accéléré ou ralenti.</p>
+
+      <h3>Couper la vidéo</h3>
+      <p className="hint">Garde seulement la partie entre le début et la fin. Utilise « ⏱ ici » pendant la lecture pour couper pile au bon moment.</p>
+      <TimeRange
+        start={edit.trimStart}
+        end={edit.trimEnd}
+        duration={sourceDuration}
+        now={sourceNow}
+        onChange={(r) => onChange({ trimStart: r.start, trimEnd: Math.max(r.end, r.start + 0.2) })}
+      />
+      {trimmed && (
+        <button type="button" className="ghost small" onClick={() => onChange({ trimStart: 0, trimEnd: sourceDuration })}>
+          ↺ Garder toute la vidéo
+        </button>
+      )}
+
+      <div className="summary-box">
+        <span className="field-label">Durée finale</span>
+        <strong>{formatTime(duration)}</strong>
+        <span className="muted">
+          {' '}
+          (origine {formatTime(sourceDuration)})
+        </span>
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- Textes
 
+const PHRASES_KEY = 'monteur.phrases';
+
+function loadPhrases(): string[] {
+  try {
+    const raw = localStorage.getItem(PHRASES_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Liste de phrases importée par l'utilisateur + tirage au hasard. */
+function PhrasePicker({ onPick }: { onPick: (text: string) => void }) {
+  const [phrases, setPhrases] = useState<string[]>(loadPhrases);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const save = (list: string[]) => {
+    setPhrases(list);
+    try {
+      localStorage.setItem(PHRASES_KEY, JSON.stringify(list));
+    } catch {
+      /* liste trop grande ou stockage indisponible : gardée pour cette session */
+    }
+  };
+
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    const lines = (await file.text())
+      .split(/\r?\n/)
+      .map((l) => l.trim().replace(/\\n/g, '\n'))
+      .filter(Boolean);
+    save([...new Set([...phrases, ...lines])].slice(0, 100000));
+  };
+
+  return (
+    <div className="phrase-picker">
+      <input ref={inputRef} type="file" accept=".txt,.csv,text/plain" hidden onChange={(e) => importFile(e.target.files?.[0])} />
+      <div className="row">
+        <button
+          type="button"
+          className="block"
+          disabled={!phrases.length}
+          onClick={() => onPick(phrases[Math.floor(Math.random() * phrases.length)])}
+          title="Remplace le texte sélectionné, ou ajoute un nouveau texte"
+        >
+          🎲 Phrase au hasard
+        </button>
+        <button type="button" className="block" onClick={() => inputRef.current?.click()}>
+          📄 Importer
+        </button>
+      </div>
+      <p className="hint">
+        {phrases.length
+          ? `${phrases.length.toLocaleString('fr-FR')} phrase(s) dans ta liste. `
+          : 'Importe un fichier .txt avec une phrase par ligne (\\n pour un retour à la ligne). '}
+        {phrases.length > 0 && (
+          <button type="button" className="link" onClick={() => confirm('Vider la liste de phrases ?') && save([])}>
+            Vider
+          </button>
+        )}
+      </p>
+    </div>
+  );
+}
+
 export function TextPanel(props: Common & {
-  onAdd: () => void;
+  onAdd: (text?: string) => void;
   onUpdate: (id: string, patch: Partial<TextItem>) => void;
   onDelete: (id: string) => void;
 }) {
   const { project, duration, now, selection } = props;
   return (
     <div className="panel">
-      <button type="button" className="primary block" onClick={props.onAdd}>
+      <button type="button" className="primary block" onClick={() => props.onAdd()}>
         + Ajouter un texte
       </button>
+      <PhrasePicker
+        onPick={(text) => (selection?.kind === 'text' ? props.onUpdate(selection.id, { text }) : props.onAdd(text))}
+      />
       {project.texts.length === 0 && <p className="empty">Ajoute un texte, puis fais-le glisser sur la vidéo pour le placer.</p>}
       {project.texts.map((t) => (
         <Card
@@ -277,16 +407,33 @@ export function AudioPanel(props: {
       {music && (
         <>
           <Slider label="Volume de la musique" value={project.music.volume} min={0} max={2} onChange={(v) => setMusic({ volume: v })} />
-          <Field label="Commencer la musique à (s)">
-            <input
-              type="number"
-              min={0}
-              max={Math.floor(music.duration)}
-              step={0.5}
-              value={project.music.offset}
-              onChange={(e) => setMusic({ offset: Math.max(0, Number(e.target.value) || 0) })}
-            />
-          </Field>
+          <SpeedControl label="Vitesse de la musique" value={project.music.speed} onChange={(v) => setMusic({ speed: v })} />
+          <h3>Couper la musique</h3>
+          <div className="time-range">
+            <Field label="Début de l'extrait (s)">
+              <input
+                type="number"
+                min={0}
+                max={Math.floor(music.duration)}
+                step={0.5}
+                value={project.music.offset}
+                onChange={(e) => setMusic({ offset: Math.min(Math.max(0, Number(e.target.value) || 0), music.duration - 0.5) })}
+              />
+            </Field>
+            <Field label="Fin de l'extrait (s)">
+              <input
+                type="number"
+                min={0}
+                max={music.duration}
+                step={0.5}
+                placeholder={`${music.duration.toFixed(1)} (fin)`}
+                value={project.music.end ?? ''}
+                onChange={(e) =>
+                  setMusic({ end: e.target.value === '' ? null : Math.min(music.duration, Math.max(0, Number(e.target.value))) })
+                }
+              />
+            </Field>
+          </div>
           <Slider label="Fondu de fin" value={project.music.fadeOut} min={0} max={10} step={0.5} format={(v) => `${v} s`} onChange={(v) => setMusic({ fadeOut: v })} />
           <Toggle label="Répéter la musique si elle est plus courte que la vidéo" checked={project.music.loop} onChange={(v) => setMusic({ loop: v })} />
         </>

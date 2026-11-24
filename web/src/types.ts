@@ -47,7 +47,11 @@ export interface BleepItem extends Timed {
 
 export interface MusicSettings {
   volume: number;
+  /** début de l'extrait dans le fichier musique (s) */
   offset: number;
+  /** fin de l'extrait (s), null = jusqu'à la fin du fichier */
+  end: number | null;
+  speed: number;
   loop: boolean;
   fadeOut: number;
 }
@@ -60,7 +64,15 @@ export interface SaturationSettings {
   end: number;
 }
 
+/** Coupe (temps de la vidéo d'origine) et vitesse de lecture. */
+export interface EditSettings {
+  trimStart: number;
+  trimEnd: number;
+  speed: number;
+}
+
 export interface Project {
+  edit: EditSettings;
   texts: TextItem[];
   censors: CensorItem[];
   bleeps: BleepItem[];

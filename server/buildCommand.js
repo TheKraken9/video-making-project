@@ -15,6 +15,19 @@ export function quoteFilterValue(value) {
   return `'${v}'`;
 }
 
+/** atempo n'accepte que 0.5 à 100 par filtre : on enchaîne pour les vitesses plus lentes. */
+export function atempoChain(speed) {
+  if (Math.abs(speed - 1) < 1e-3) return [];
+  const parts = [];
+  let s = speed;
+  while (s < 0.5) {
+    parts.push('atempo=0.5');
+    s /= 0.5;
+  }
+  parts.push(`atempo=${num(s)}`);
+  return parts;
+}
+
 /** Expression vraie pendant n'importe laquelle des plages données. */
 export function rangesExpr(ranges) {
   return ranges.map((r) => `between(t,${num(r.start)},${num(r.end)})`).join('+');
@@ -97,17 +110,14 @@ function textFilter(text, textFile, fontFile, video) {
  * @returns {{args: string[], files: {path:string, content:string}[]}}
  */
 export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fontFile, fingerprintId }) {
-  const D = video.duration;
+  const D = project.duration; // durée de la vidéo finale
+  const { trimStart, trimEnd, speed } = project.edit;
   const files = [];
   const graph = [];
 
   // ---------- Entrées ----------
   const args = ['-hide_banner', '-y', '-nostats', '-progress', 'pipe:1', '-i', video.path];
-  if (music) {
-    if (project.music.loop) args.push('-stream_loop', '-1');
-    if (project.music.offset > 0) args.push('-ss', num(project.music.offset));
-    args.push('-i', music.path);
-  }
+  if (music) args.push('-i', music.path);
 
   // Une table de couleurs (.cube) par niveau de saturation utilisé
   const luts = new Map();
@@ -121,8 +131,11 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
     return luts.get(key);
   };
 
-  // ---------- Vidéo : saturation globale, puis zones, puis textes (le texte reste net) ----------
-  let cur = '[0:v]';
+  // ---------- Vidéo : coupe + vitesse, puis saturation, zones et textes (le texte reste net) ----------
+  const base = [`trim=start=${num(trimStart)}:end=${num(trimEnd)}`, `setpts=(PTS-STARTPTS)/${num(speed)}`];
+  if (video.fps && video.fps * speed > 60) base.push('fps=60'); // évite les cadences absurdes en accéléré
+  graph.push(`[0:v]${base.join(',')}[vcut]`);
+  let cur = '[vcut]';
   const sat = project.saturation;
   if (sat.enabled) {
     graph.push(`${cur}lut3d=file=${quoteFilterValue(lutFor(sat.level))}:${enableFor(sat)}[vsat]`);
@@ -152,12 +165,26 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
     const vol = project.bleeps.length
       ? `volume='if(${rangesExpr(project.bleeps)},0,${ov})':eval=frame`
       : `volume=${ov}`;
-    graph.push(`[0:a]${vol}[aorig]`);
+    const cut = [`atrim=start=${num(trimStart)}:end=${num(trimEnd)}`, 'asetpts=PTS-STARTPTS', ...atempoChain(speed)];
+    graph.push(`[0:a]${[...cut, vol].join(',')}[aorig]`);
     mix.push('[aorig]');
   }
 
   if (music) {
-    const chain = [`volume=${num(project.music.volume)}`, `atrim=duration=${num(D)}`, 'asetpts=PTS-STARTPTS'];
+    const m = project.music;
+    const segEnd = m.end ?? music.duration;
+    const chain = [
+      `atrim=start=${num(m.offset)}:end=${num(segEnd)}`,
+      'asetpts=PTS-STARTPTS',
+      'aresample=48000',
+      ...atempoChain(m.speed),
+    ];
+    // Répétition de l'extrait choisi s'il est plus court que la vidéo
+    const segOut = (segEnd - m.offset) / m.speed;
+    if (m.loop && segOut < D) {
+      chain.push(`aloop=loop=${Math.ceil(D / segOut)}:size=${Math.ceil(segOut * 48000)}`);
+    }
+    chain.push(`volume=${num(m.volume)}`, `atrim=duration=${num(D)}`, 'asetpts=PTS-STARTPTS');
     if (project.music.fadeOut > 0) {
       const d = Math.min(project.music.fadeOut, D);
       chain.push(`afade=t=out:st=${num(Math.max(0, D - d))}:d=${num(d)}`);

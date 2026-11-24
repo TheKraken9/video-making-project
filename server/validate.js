@@ -34,11 +34,22 @@ function list(value, max, label) {
 }
 
 /**
+ * Tous les temps des éléments (textes, zones, bips, saturation) sont exprimés
+ * dans la vidéo FINALE, c'est-à-dire après coupe et changement de vitesse.
  * @param {any} input  corps de la requête
- * @param {number} duration durée de la vidéo en secondes
+ * @param {number} sourceDuration durée de la vidéo d'origine en secondes
+ * @param {number} [musicDuration] durée du fichier musique
  */
-export function validateProject(input, duration) {
+export function validateProject(input, sourceDuration, musicDuration = Infinity) {
   if (!input || typeof input !== 'object') throw new ValidationError('Projet invalide.');
+
+  // ---------- Montage : coupe + vitesse ----------
+  const e = input.edit ?? {};
+  const trimStart = number(e.trimStart, 0, sourceDuration, 0);
+  const trimEnd = number(e.trimEnd, 0, sourceDuration, sourceDuration);
+  if (trimEnd - trimStart < 0.2) throw new ValidationError('Coupe : il faut garder au moins 0,2 s de vidéo.');
+  const edit = { trimStart, trimEnd, speed: number(e.speed, 0.25, 4, 1) };
+  const duration = (trimEnd - trimStart) / edit.speed;
 
   const texts = list(input.texts, LIMITS.texts, 'Textes').map((t, i) => {
     const text = stripEmoji(String(t?.text ?? '')).replace(/\r\n?/g, '\n').trim();
@@ -83,12 +94,20 @@ export function validateProject(input, duration) {
   const music = {
     id: typeof m.id === 'string' && m.id ? m.id : null,
     volume: number(m.volume, 0, 2, 0.6),
-    offset: number(m.offset, 0, 36000, 0),
+    offset: number(m.offset, 0, Math.max(0, musicDuration - 0.2), 0),
+    end: m.end == null || m.end === '' ? null : number(m.end, 0, musicDuration, musicDuration),
+    speed: number(m.speed, 0.25, 4, 1),
     loop: m.loop !== false,
     fadeOut: number(m.fadeOut, 0, 10, 2),
   };
 
+  if (music.end != null && music.end - music.offset < 0.2) {
+    throw new ValidationError('Musique : la fin doit être au moins 0,2 s après le début.');
+  }
+
   return {
+    duration,
+    edit,
     texts,
     censors,
     bleeps,

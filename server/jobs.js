@@ -42,7 +42,7 @@ export function createJobQueue({ outputDir, tmpRoot }) {
           buffer = lines.pop();
           for (const line of lines) {
             const m = /^out_time_(?:us|ms)=(\d+)/.exec(line);
-            if (m) job.progress = Math.min(0.99, Number(m[1]) / 1e6 / job.video.duration);
+            if (m) job.progress = Math.min(0.99, Number(m[1]) / 1e6 / job.project.duration);
           }
         });
         child.stderr.on('data', (d) => {

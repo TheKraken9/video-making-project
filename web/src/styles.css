@@ -691,3 +691,46 @@ input[type='range'] {
 .switch:checked::after {
   transform: translateX(18px);
 }
+
+.presets {
+  display: flex;
+  gap: 6px;
+  margin: -4px 0 12px;
+}
+.presets button {
+  flex: 1;
+}
+.summary-box {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.summary-box .field-label {
+  margin-bottom: 4px;
+}
+.summary-box strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.phrase-picker {
+  margin-bottom: 8px;
+}
+.phrase-picker .row {
+  gap: 8px;
+}
+.phrase-picker .block {
+  margin-bottom: 4px;
+}
+.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent-2);
+  text-decoration: underline;
+  font-size: 12px;
+}
+.tabs button {
+  font-size: 13px;
+}

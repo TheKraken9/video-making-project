@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { buildRenderArgs, regionToPixels } from '../server/buildCommand.js';
+import { atempoChain, buildRenderArgs, regionToPixels } from '../server/buildCommand.js';
 import { saturationLut } from '../server/saturation.js';
 import { createApp } from '../server/app.js';
 import { probe } from '../server/media.js';
@@ -65,7 +65,7 @@ describe('buildRenderArgs', () => {
     });
     const { args, files } = build(p);
     const f = filterOf(args);
-    assert.match(f, /^\[0:v\]lut3d=file='\/tmp\/x\/saturation-7.cube':enable='between\(t,1,9\)'\[vsat\]/);
+    assert.match(f, /\[vcut\]lut3d=file='\/tmp\/x\/saturation-7.cube':enable='between\(t,1,9\)'\[vsat\]/);
     assert.match(f, /\[vsat\]split=2/);
     assert.ok(f.indexOf('drawtext') > f.indexOf('lut3d'));
     // même niveau => une seule table générée
@@ -93,17 +93,44 @@ describe('buildRenderArgs', () => {
   test('bips : son coupé et bip généré', () => {
     const p = base({ bleeps: [{ start: 1, end: 2, mode: 'beep' }, { start: 4, end: 5, mode: 'mute' }] });
     const f = filterOf(build(p).args);
-    assert.match(f, /\[0:a\]volume='if\(between\(t,1,2\)\+between\(t,4,5\),0,1\)'/);
+    assert.match(f, /asetpts=PTS-STARTPTS,volume='if\(between\(t,1,2\)\+between\(t,4,5\),0,1\)'/);
     assert.match(f, /sine=.*volume='if\(between\(t,1,2\),0\.3,0\)'/);
     assert.match(f, /amix=inputs=2/);
   });
 
-  test('musique en boucle avec décalage', () => {
-    const p = base({ music: { id: 'm', volume: 0.5, offset: 12, loop: true, fadeOut: 2 } });
-    const { args } = build(p, { music: { path: 'music.mp3' } });
-    const i = args.indexOf('music.mp3');
-    assert.deepEqual(args.slice(i - 5, i + 1), ['-stream_loop', '-1', '-ss', '12', '-i', 'music.mp3']);
-    assert.match(filterOf(args), /afade=t=out:st=8:d=2/);
+  test('musique : extrait coupé, accéléré et répété', () => {
+    const p = validateProject({ music: { id: 'm', volume: 0.5, offset: 12, end: 14, speed: 2, loop: true, fadeOut: 2 } }, 10, 60);
+    const { args } = build(p, { music: { path: 'music.mp3', duration: 60 } });
+    assert.ok(!args.includes('-stream_loop'));
+    const f = filterOf(args);
+    // extrait de 2 s joué à x2 = 1 s, répété pour couvrir 10 s
+    assert.match(f, /\[1:a\]atrim=start=12:end=14,asetpts=PTS-STARTPTS,aresample=48000,atempo=2,aloop=loop=10:size=48000,volume=0.5/);
+    assert.match(f, /afade=t=out:st=8:d=2/);
+  });
+
+  test('montage : coupe et vitesse appliquées en premier', () => {
+    const p = validateProject({ edit: { trimStart: 2, trimEnd: 8, speed: 2 }, texts: [{ text: 'A', start: 0, end: 99 }] }, 10);
+    assert.equal(p.duration, 3);
+    assert.equal(p.texts[0].end, 3, 'les temps sont bornés à la durée finale');
+    const { args } = build(p, { video: { ...video, fps: 30 } });
+    const f = filterOf(args);
+    assert.match(f, /^\[0:v\]trim=start=2:end=8,setpts=\(PTS-STARTPTS\)\/2\[vcut\]/);
+    assert.match(f, /\[0:a\]atrim=start=2:end=8,asetpts=PTS-STARTPTS,atempo=2,volume=1\[aorig\]/);
+    assert.equal(args[args.indexOf('-t') + 1], '3');
+    // 60 i/s x 4 = 240 i/s : ramené à 60
+    const fast = validateProject({ edit: { speed: 4 } }, 10);
+    assert.match(filterOf(build(fast, { video: { ...video, fps: 60 } }).args), /setpts=\(PTS-STARTPTS\)\/4,fps=60/);
+  });
+
+  test('atempo : enchaînement pour les vitesses lentes', () => {
+    assert.deepEqual(atempoChain(1), []);
+    assert.deepEqual(atempoChain(0.25), ['atempo=0.5', 'atempo=0.5']);
+    assert.deepEqual(atempoChain(0.75), ['atempo=0.75']);
+    assert.deepEqual(atempoChain(3), ['atempo=3']);
+  });
+
+  test('coupe trop courte refusée', () => {
+    assert.throws(() => validateProject({ edit: { trimStart: 5, trimEnd: 5.1 } }, 10), ValidationError);
   });
 
   test('vidéo muette sans musique : pas de piste audio', () => {
@@ -162,15 +189,16 @@ describe('rendu réel avec FFmpeg', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         videoId: v.id,
-        music: { id: m.id, volume: 0.5, loop: true, fadeOut: 1 },
-        texts: [{ text: 'Bonjour\nà tous', x: 50, y: 80, size: 8, box: true, start: 0, end: 3 }],
+        edit: { trimStart: 0.5, trimEnd: 3, speed: 1.25 },
+        music: { id: m.id, volume: 0.5, loop: true, fadeOut: 1, speed: 0.8 },
+        texts: [{ text: 'Bonjour\nà tous', x: 50, y: 80, size: 8, box: true, start: 0, end: 2 }],
         censors: [
           { x: 10, y: 10, w: 30, h: 30, start: 0.5, end: 2, mode: 'blur' },
           { x: 60, y: 10, w: 30, h: 30, start: 0, end: 3, mode: 'pixelate' },
           { x: 0, y: 0, w: 100, h: 100, start: 0, end: 3, mode: 'saturate', intensity: 5 },
         ],
         bleeps: [{ start: 1, end: 1.5, mode: 'beep' }],
-        saturation: { enabled: true, level: 7, start: 0, end: 3 },
+        saturation: { enabled: true, level: 7, start: 0, end: 2 },
       }),
     });
     assert.equal(res.status, 202);
@@ -189,7 +217,8 @@ describe('rendu réel avec FFmpeg', () => {
     writeFileSync(out, Buffer.from(await dl.arrayBuffer()));
     const info = await probe(out);
     assert.equal(info.hasAudio, true);
-    assert.ok(Math.abs(info.duration - 3) < 0.2, `durée ${info.duration}`);
+    // (3 - 0,5) / 1,25 = 2 s
+    assert.ok(Math.abs(info.duration - 2) < 0.15, `durée ${info.duration}`);
     const tags = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', out]).toString();
     assert.ok(!tags.includes('Original'), 'métadonnées d\'origine supprimées');
     assert.ok(tags.includes(job.output.fingerprintId));

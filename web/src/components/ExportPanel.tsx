@@ -40,7 +40,10 @@ export function ExportPanel({ video, music, project }: { video: Media; music: Me
     }
   };
 
+  const { trimStart, trimEnd, speed } = project.edit;
   const summary = [
+    ...(speed !== 1 ? [`vitesse ×${speed}`] : []),
+    ...(trimStart > 0.01 || trimEnd < video.duration - 0.01 ? ['vidéo coupée'] : []),
     `${project.texts.length} texte(s)`,
     project.saturation.enabled ? `saturation ${project.saturation.level}/10` : 'sans saturation',
     `${project.censors.length} zone(s)`,

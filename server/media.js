@@ -38,8 +38,12 @@ export async function probe(filePath) {
   );
   if (rotation === 90 || rotation === 270) [width, height] = [height, width];
 
+  const [fn, fd] = String(v?.avg_frame_rate || v?.r_frame_rate || '0/1').split('/').map(Number);
+  const fps = fd ? fn / fd : 0;
+
   return {
     kind: v ? 'video' : a ? 'audio' : 'unknown',
+    fps: Number.isFinite(fps) ? Math.round(fps * 100) / 100 : 0,
     duration: Number.isFinite(duration) ? duration : 0,
     width,
     height,

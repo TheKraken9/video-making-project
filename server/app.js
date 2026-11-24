@@ -65,16 +65,14 @@ export async function createApp({ dataDir, staticDir } = {}) {
     const video = media.get(req.body?.videoId);
     if (!video || video.kind !== 'video') return res.status(400).json({ error: 'Vidéo introuvable, renvoie-la.' });
     try {
-      const project = validateProject(req.body, video.probe.duration);
-      let music = null;
-      if (project.music.id) {
-        music = media.get(project.music.id);
-        if (!music?.probe.hasAudio) throw new ValidationError('Musique introuvable, renvoie-la.');
-      }
+      const musicId = req.body?.music?.id;
+      const music = musicId ? media.get(musicId) : null;
+      if (musicId && !music?.probe.hasAudio) throw new ValidationError('Musique introuvable, renvoie-la.');
+      const project = validateProject(req.body, video.probe.duration, music?.probe.duration);
       const job = jobs.enqueue({
         project,
         video: { path: video.path, ...video.probe },
-        music: music && { path: music.path },
+        music: music && { path: music.path, duration: music.probe.duration },
         sourceSha256: video.sha256,
       });
       res.status(202).json(publicJob(job));

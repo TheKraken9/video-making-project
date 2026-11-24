@@ -2,8 +2,10 @@
 
 Petite application web pour retoucher une vidéo :
 
-- **Musique de fond** : volume, point de départ, boucle, fondu de fin, mixée avec le son d'origine (réglable).
+- **Montage** : vitesse de la vidéo (×0,25 à ×4, le son garde sa hauteur) et coupe du début et de la fin. Tous les éléments (textes, zones, bips, saturation) se placent sur la timeline de la vidéo finale.
+- **Musique de fond** : volume, vitesse (×0,25 à ×4), extrait coupé (début et fin dans le morceau), répétition de l'extrait, fondu de fin, mixée avec le son d'origine (réglable).
 - **Textes** incrustés : placement à la souris, taille, couleur, contour, fond sombre, plage de temps.
+- **Phrases au hasard** : importe un fichier `.txt` (une phrase par ligne, `\n` pour un retour à la ligne), puis un bouton place une phrase tirée au hasard sur la vidéo. La liste reste enregistrée dans le navigateur.
 - **Saturation de la vidéo** : effet appliqué à toute l'image (sur toute la durée ou une période choisie). Les couleurs sont poussées jusqu'à l'écrêtage, les blancs sont brûlés, mais le contenu reste visible. L'intensité va de 1 à 10. Le rendu passe par une table de couleurs 3D (`lut3d`) calculée avec la même formule que l'aperçu du navigateur (`brightness` → `contrast` → `saturate`), donc l'export correspond à ce qu'on voit.
 - **Zones (optionnel)** : rectangles dessinés sur la vidéo, en saturation, flou, pixellisation ou noir, chacun sur sa période. Les textes sont ajoutés en dernier et restent nets.
 - **Censure du son** : passages remplacés par un **bip** ou du **silence**.
