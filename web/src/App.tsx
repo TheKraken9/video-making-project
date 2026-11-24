@@ -127,7 +127,14 @@ export function App() {
   };
 
   const addCensor = (rect: { x: number; y: number; w: number; h: number }) => {
-    const item: CensorItem = { id: uid(), ...rect, mode: 'blur', ...defaultRange(5) };
+    const item: CensorItem = { id: uid(), ...rect, mode: 'saturate', intensity: 3, ...defaultRange(5) };
+    patch({ censors: [...project.censors, item] });
+    setSelection({ kind: 'censor', id: item.id });
+    setTool('select');
+  };
+
+  const addFullCensor = () => {
+    const item: CensorItem = { id: uid(), x: 0, y: 0, w: 100, h: 100, mode: 'saturate', intensity: 3, start: 0, end: duration };
     patch({ censors: [...project.censors, item] });
     setSelection({ kind: 'censor', id: item.id });
     setTool('select');
@@ -217,6 +224,7 @@ export function App() {
               onTool={setTool}
               onUpdateCensor={(id, p) => updateList('censors', id, p)}
               onDeleteCensor={(id) => removeItem({ kind: 'censor', id })}
+              onFullCensor={addFullCensor}
               onAddBleep={addBleep}
               onUpdateBleep={(id, p) => updateList('bleeps', id, p)}
               onDeleteBleep={(id) => removeItem({ kind: 'bleep', id })}

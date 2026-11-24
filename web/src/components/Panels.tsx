@@ -87,6 +87,7 @@ export function TextPanel(props: Common & {
 // ---------------------------------------------------------------- Censure
 
 const CENSOR_MODES = [
+  { value: 'saturate' as const, label: 'Saturation' },
   { value: 'blur' as const, label: 'Flou' },
   { value: 'pixelate' as const, label: 'Pixels' },
   { value: 'black' as const, label: 'Noir' },
@@ -97,6 +98,7 @@ export function CensorPanel(props: Common & {
   onTool: (t: Tool) => void;
   onUpdateCensor: (id: string, patch: Partial<CensorItem>) => void;
   onDeleteCensor: (id: string) => void;
+  onFullCensor: () => void;
   onAddBleep: () => void;
   onUpdateBleep: (id: string, patch: Partial<BleepItem>) => void;
   onDeleteBleep: (id: string) => void;
@@ -105,7 +107,7 @@ export function CensorPanel(props: Common & {
   const { project, duration, now, selection } = props;
   return (
     <div className="panel">
-      <h3>Zones floutées</h3>
+      <h3>Zones censurées</h3>
       <button
         type="button"
         className={`block ${props.tool === 'censor' ? 'primary' : ''}`}
@@ -113,7 +115,10 @@ export function CensorPanel(props: Common & {
       >
         {props.tool === 'censor' ? '✓ Dessine un rectangle sur la vidéo…' : '▭ Dessiner une zone'}
       </button>
-      {project.censors.length === 0 && <p className="empty">Dessine un rectangle sur un visage, une plaque, un logo… Il sera flouté au rendu.</p>}
+      <button type="button" className="block" onClick={props.onFullCensor}>
+        ▣ Toute la vidéo
+      </button>
+      {project.censors.length === 0 && <p className="empty">Dessine une zone (ou prends toute la vidéo) : par défaut ses couleurs sont fortement saturées, le contenu reste visible.</p>}
       {project.censors.map((c, i) => (
         <Card
           key={c.id}
@@ -124,6 +129,17 @@ export function CensorPanel(props: Common & {
           onDelete={() => props.onDeleteCensor(c.id)}
         >
           <Segmented value={c.mode} options={CENSOR_MODES} onChange={(mode) => props.onUpdateCensor(c.id, { mode })} />
+          {c.mode === 'saturate' && (
+            <Slider
+              label="Intensité de la saturation"
+              value={c.intensity}
+              min={1}
+              max={10}
+              step={0.5}
+              format={(v) => `×${v}`}
+              onChange={(v) => props.onUpdateCensor(c.id, { intensity: v })}
+            />
+          )}
           <TimeRange start={c.start} end={c.end} duration={duration} now={now} onChange={(r) => props.onUpdateCensor(c.id, r)} />
           <p className="hint">Déplace la zone sur la vidéo, redimensionne-la avec la poignée en bas à droite.</p>
         </Card>

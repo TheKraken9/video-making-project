@@ -59,7 +59,11 @@ export function CensorCanvas(props: {
       ctx.rect(dx, dy, dw, dh);
       ctx.clip();
 
-      if (c.mode === 'black') {
+      if (c.mode === 'saturate') {
+        // équivalent du filtre hue=s=… de FFmpeg
+        ctx.filter = `saturate(${c.intensity})`;
+        ctx.drawImage(v, x, y, w, h, dx, dy, dw, dh);
+      } else if (c.mode === 'black') {
         ctx.fillStyle = '#000';
         ctx.fillRect(dx, dy, dw, dh);
       } else if (c.mode === 'pixelate') {

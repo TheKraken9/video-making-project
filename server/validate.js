@@ -62,7 +62,8 @@ export function validateProject(input, duration) {
     y: number(c?.y, 0, 100, 0),
     w: number(c?.w, 1, 100, 20),
     h: number(c?.h, 1, 100, 20),
-    mode: oneOf(c?.mode, ['blur', 'pixelate', 'black'], 'blur'),
+    mode: oneOf(c?.mode, ['saturate', 'blur', 'pixelate', 'black'], 'saturate'),
+    intensity: number(c?.intensity, 1, 10, 3),
     ...timeRange(c ?? {}, duration, `Zone ${i + 1}`),
   }));
 

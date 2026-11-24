@@ -28,7 +28,7 @@ export interface TextItem extends Timed {
   outline: boolean;
 }
 
-export type CensorMode = 'blur' | 'pixelate' | 'black';
+export type CensorMode = 'saturate' | 'blur' | 'pixelate' | 'black';
 
 export interface CensorItem extends Timed {
   /** coin haut-gauche et dimensions, en % */
@@ -37,6 +37,8 @@ export interface CensorItem extends Timed {
   w: number;
   h: number;
   mode: CensorMode;
+  /** force de la saturation (1 = normal, 10 = maximum) */
+  intensity: number;
 }
 
 export interface BleepItem extends Timed {

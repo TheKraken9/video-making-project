@@ -23,7 +23,7 @@ describe('validateProject', () => {
 
   test('borne les valeurs et rejette les plages vides', () => {
     const p = base({ censors: [{ x: -10, y: 50, w: 500, h: 10, start: 2, end: 99, mode: 'nope' }] });
-    assert.deepEqual(p.censors[0], { x: 0, y: 50, w: 100, h: 10, mode: 'blur', start: 2, end: 10 });
+    assert.deepEqual(p.censors[0], { x: 0, y: 50, w: 100, h: 10, mode: 'saturate', intensity: 3, start: 2, end: 10 });
     assert.throws(() => base({ bleeps: [{ start: 5, end: 5 }] }), ValidationError);
     assert.throws(() => base({ texts: [{ text: '   ' }] }), ValidationError);
     assert.equal(base({ texts: [{ text: 'Salut 👋🏽 à tous 🇫🇷' }] }).texts[0].text, 'Salut  à tous');
@@ -54,6 +54,14 @@ describe('buildRenderArgs', () => {
     assert.match(f, /drawbox=.*t=fill:enable='between\(t,0,1\)'/);
     assert.ok(f.indexOf('drawtext') > f.indexOf('drawbox'), 'le texte vient après la censure');
     assert.deepEqual(files, [{ path: path.join('/tmp/x', 'text-0.txt'), content: "C'est 100% : OK" }]);
+  });
+
+  test('saturation : contenu visible, couleurs saturées sur la zone', () => {
+    const p = base({ censors: [{ x: 0, y: 0, w: 100, h: 100, start: 0, end: 10, mode: 'saturate', intensity: 4 }] });
+    const f = filterOf(build(p).args);
+    assert.match(f, /crop=1280:720:0:0,hue=s=4\[ve0\]/);
+    assert.match(f, /overlay=0:0:enable='between\(t,0,10\)'/);
+    assert.doesNotMatch(f, /boxblur|drawbox/);
   });
 
   test('bips : son coupé et bip généré', () => {
@@ -133,6 +141,7 @@ describe('rendu réel avec FFmpeg', () => {
         censors: [
           { x: 10, y: 10, w: 30, h: 30, start: 0.5, end: 2, mode: 'blur' },
           { x: 60, y: 10, w: 30, h: 30, start: 0, end: 3, mode: 'pixelate' },
+          { x: 0, y: 0, w: 100, h: 100, start: 0, end: 3, mode: 'saturate', intensity: 5 },
         ],
         bleeps: [{ start: 1, end: 1.5, mode: 'beep' }],
       }),

@@ -40,7 +40,10 @@ function censorFilters(region, index, input, video) {
   }
 
   let effect;
-  if (region.mode === 'pixelate') {
+  if (region.mode === 'saturate') {
+    // le contenu reste visible : seules les couleurs sont saturées
+    effect = `crop=${w}:${h}:${x}:${y},hue=s=${num(region.intensity)}`;
+  } else if (region.mode === 'pixelate') {
     const block = Math.max(8, Math.round(Math.min(w, h) / 10));
     const pw = Math.max(1, Math.round(w / block));
     const ph = Math.max(1, Math.round(h / block));

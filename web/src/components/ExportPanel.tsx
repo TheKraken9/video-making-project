@@ -42,7 +42,7 @@ export function ExportPanel({ video, music, project }: { video: Media; music: Me
 
   const summary = [
     `${project.texts.length} texte(s)`,
-    `${project.censors.length} zone(s) floutée(s)`,
+    `${project.censors.length} zone(s) censurée(s)`,
     `${project.bleeps.length} bip(s)`,
     music ? 'musique' : 'sans musique',
   ].join(' · ');

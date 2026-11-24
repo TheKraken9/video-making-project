@@ -4,7 +4,7 @@ Petite application web pour retoucher une vidéo :
 
 - **Musique de fond** : volume, point de départ, boucle, fondu de fin, mixée avec le son d'origine (réglable).
 - **Textes** incrustés : placement à la souris, taille, couleur, contour, fond sombre, plage de temps.
-- **Censure de l'image** : zones dessinées sur la vidéo, en **flou**, **pixellisation** ou **rectangle noir**, chacune sur sa plage de temps. La censure est appliquée *avant* les textes, qui restent donc lisibles.
+- **Censure de l'image** : zones dessinées sur la vidéo (ou la vidéo entière). Par défaut, une zone est **saturée** : le contenu reste visible, seules les couleurs sont poussées (intensité ×1 à ×10). Le **flou**, la **pixellisation** et le **rectangle noir** restent disponibles. Chaque zone a sa propre plage de temps. La censure est appliquée *avant* les textes, qui restent donc lisibles.
 - **Censure du son** : passages remplacés par un **bip** ou du **silence**.
 - **Nouvelle empreinte numérique** : chaque export est réencodé (H.264/AAC), les métadonnées d'origine sont supprimées et un identifiant unique est inscrit. L'empreinte SHA-256 d'origine et la nouvelle sont affichées après l'export.
 - Aperçu en direct dans le navigateur (zones censurées, textes, musique, bips), timeline, raccourcis clavier. Fonctionne aussi sur mobile.
@@ -15,7 +15,7 @@ Petite application web pour retoucher une vidéo :
 | --- | --- |
 | Interface | React 19 + TypeScript, Vite |
 | API | Node.js (≥ 20) + Express 5, Multer pour l'envoi de fichiers |
-| Rendu | FFmpeg (`filter_complex` : `boxblur`, `scale`, `drawbox`, `drawtext`, `amix`, `sine`…) |
+| Rendu | FFmpeg (`filter_complex` : `hue`, `boxblur`, `scale`, `drawbox`, `drawtext`, `amix`, `sine`…) |
 
 ## Prérequis
 
@@ -55,7 +55,7 @@ Tout est alors servi sur http://localhost:3001.
 npm test
 ```
 
-Il y a des tests unitaires sur la validation et la construction de la commande FFmpeg, ainsi qu'un test d'intégration qui envoie une vidéo à l'API, lance un vrai rendu complet (musique, texte, flou, pixellisation, bip) et vérifie le fichier obtenu.
+Il y a des tests unitaires sur la validation et la construction de la commande FFmpeg, ainsi qu'un test d'intégration qui envoie une vidéo à l'API, lance un vrai rendu complet (musique, texte, saturation, flou, pixellisation, bip) et vérifie le fichier obtenu.
 
 ## Configuration
 
