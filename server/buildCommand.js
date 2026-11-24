@@ -1,0 +1,183 @@
+// Construit les arguments FFmpeg à partir d'un projet validé.
+// Module pur (aucun accès disque) : facile à tester.
+
+import path from 'node:path';
+
+const num = (n) => String(Math.round(n * 1000) / 1000);
+const even = (n) => Math.max(2, Math.floor(n / 2) * 2);
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+
+/** Valeur entre quotes pour une option de filtre FFmpeg (chemins de fichiers). */
+export function quoteFilterValue(value) {
+  const v = String(value).replace(/\\/g, '/');
+  if (v.includes("'")) throw new Error(`Chemin non supporté (apostrophe) : ${v}`);
+  return `'${v}'`;
+}
+
+/** Expression vraie pendant n'importe laquelle des plages données. */
+export function rangesExpr(ranges) {
+  return ranges.map((r) => `between(t,${num(r.start)},${num(r.end)})`).join('+');
+}
+
+const enableFor = (item) => `enable='between(t,${num(item.start)},${num(item.end)})'`;
+
+/** Convertit une zone en pourcentages vers des pixels (valeurs paires, dans l'image). */
+export function regionToPixels(region, width, height) {
+  const w = even(clamp((region.w / 100) * width, 16, width));
+  const h = even(clamp((region.h / 100) * height, 16, height));
+  const x = Math.floor(clamp((region.x / 100) * width, 0, width - w));
+  const y = Math.floor(clamp((region.y / 100) * height, 0, height - h));
+  return { x, y, w, h };
+}
+
+function censorFilters(region, index, input, video) {
+  const { x, y, w, h } = regionToPixels(region, video.width, video.height);
+  const out = `[vc${index}]`;
+  const enable = enableFor(region);
+
+  if (region.mode === 'black') {
+    return { out, parts: [`${input}drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=black:t=fill:${enable}${out}`] };
+  }
+
+  let effect;
+  if (region.mode === 'pixelate') {
+    const block = Math.max(8, Math.round(Math.min(w, h) / 10));
+    const pw = Math.max(1, Math.round(w / block));
+    const ph = Math.max(1, Math.round(h / block));
+    effect = `crop=${w}:${h}:${x}:${y},scale=${pw}:${ph}:flags=area,scale=${w}:${h}:flags=neighbor`;
+  } else {
+    // flou : le rayon chroma doit rester <= min(w,h)/4 (sous-échantillonnage 4:2:0)
+    const lr = Math.max(1, Math.min(40, Math.floor(Math.min(w, h) / 2) - 1));
+    const cr = Math.max(1, Math.min(lr, Math.floor(Math.min(w, h) / 4) - 1));
+    effect = `crop=${w}:${h}:${x}:${y},boxblur=luma_radius=${lr}:luma_power=3:chroma_radius=${cr}:chroma_power=3`;
+  }
+
+  return {
+    out,
+    parts: [
+      `${input}split=2[vb${index}][vs${index}]`,
+      `[vs${index}]${effect}[ve${index}]`,
+      `[vb${index}][ve${index}]overlay=${x}:${y}:${enable}${out}`,
+    ],
+  };
+}
+
+function textFilter(text, textFile, fontFile, video) {
+  const fontSize = Math.max(8, Math.round((text.size / 100) * video.height));
+  const pad = Math.max(4, Math.round(fontSize * 0.3));
+  const opts = [
+    fontFile ? `fontfile=${quoteFilterValue(fontFile)}` : `font='Sans'`,
+    `textfile=${quoteFilterValue(textFile)}`,
+    'expansion=none',
+    `fontsize=${fontSize}`,
+    `fontcolor=0x${text.color.slice(1)}`,
+    `line_spacing=${Math.round(fontSize * 0.15)}`,
+    `x=W*${num(text.x / 100)}-text_w/2`,
+    `y=H*${num(text.y / 100)}-text_h/2`,
+  ];
+  if (text.outline) opts.push(`borderw=${Math.max(1, Math.round(fontSize / 14))}`, 'bordercolor=black');
+  if (text.box) opts.push('box=1', 'boxcolor=black@0.55', `boxborderw=${pad}`);
+  opts.push(enableFor(text));
+  return `drawtext=${opts.join(':')}`;
+}
+
+/**
+ * @param {object} p
+ * @param {object} p.project    projet validé (voir validate.js)
+ * @param {{path:string,width:number,height:number,duration:number,hasAudio:boolean}} p.video
+ * @param {{path:string}|null} p.music
+ * @param {string} p.outputPath
+ * @param {string} p.tmpDir     dossier où écrire les fichiers texte
+ * @param {string|null} p.fontFile
+ * @param {string} p.fingerprintId identifiant unique inscrit dans les métadonnées
+ * @returns {{args: string[], files: {path:string, content:string}[]}}
+ */
+export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fontFile, fingerprintId }) {
+  const D = video.duration;
+  const files = [];
+  const graph = [];
+
+  // ---------- Entrées ----------
+  const args = ['-hide_banner', '-y', '-nostats', '-progress', 'pipe:1', '-i', video.path];
+  if (music) {
+    if (project.music.loop) args.push('-stream_loop', '-1');
+    if (project.music.offset > 0) args.push('-ss', num(project.music.offset));
+    args.push('-i', music.path);
+  }
+
+  // ---------- Vidéo : censure d'abord, textes ensuite (le texte n'est pas flouté) ----------
+  let cur = '[0:v]';
+  project.censors.forEach((region, i) => {
+    const { out, parts } = censorFilters(region, i, cur, video);
+    graph.push(...parts);
+    cur = out;
+  });
+
+  const videoChain = [];
+  project.texts.forEach((text, i) => {
+    const textFile = path.join(tmpDir, `text-${i}.txt`);
+    files.push({ path: textFile, content: text.text });
+    videoChain.push(textFilter(text, textFile, fontFile, video));
+  });
+  videoChain.push('scale=trunc(iw/2)*2:trunc(ih/2)*2', 'format=yuv420p');
+  graph.push(`${cur}${videoChain.join(',')}[vout]`);
+
+  // ---------- Audio ----------
+  const mix = [];
+  const beeps = project.bleeps.filter((b) => b.mode === 'beep');
+
+  if (video.hasAudio) {
+    const ov = num(project.originalVolume);
+    const vol = project.bleeps.length
+      ? `volume='if(${rangesExpr(project.bleeps)},0,${ov})':eval=frame`
+      : `volume=${ov}`;
+    graph.push(`[0:a]${vol}[aorig]`);
+    mix.push('[aorig]');
+  }
+
+  if (music) {
+    const chain = [`volume=${num(project.music.volume)}`, `atrim=duration=${num(D)}`, 'asetpts=PTS-STARTPTS'];
+    if (project.music.fadeOut > 0) {
+      const d = Math.min(project.music.fadeOut, D);
+      chain.push(`afade=t=out:st=${num(Math.max(0, D - d))}:d=${num(d)}`);
+    }
+    graph.push(`[1:a]${chain.join(',')}[amusic]`);
+    mix.push('[amusic]');
+  }
+
+  if (beeps.length) {
+    graph.push(
+      `sine=frequency=1000:sample_rate=48000:duration=${num(D)},` +
+        `volume='if(${rangesExpr(beeps)},${num(project.beepVolume)},0)':eval=frame[abeep]`,
+    );
+    mix.push('[abeep]');
+  }
+
+  const hasAudioOut = mix.length > 0;
+  if (hasAudioOut) {
+    const tail = `apad,atrim=duration=${num(D)}`;
+    graph.push(
+      mix.length === 1
+        ? `${mix[0]}${tail}[aout]`
+        : `${mix.join('')}amix=inputs=${mix.length}:duration=longest:dropout_transition=0:normalize=0,${tail}[aout]`,
+    );
+  }
+
+  // ---------- Sortie ----------
+  args.push('-filter_complex', graph.join(';'), '-map', '[vout]');
+  if (hasAudioOut) args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '192k');
+  else args.push('-an');
+
+  args.push(
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+    // Nouvelle empreinte : métadonnées d'origine supprimées + identifiant unique
+    '-map_metadata', '-1', '-map_chapters', '-1',
+    '-metadata', `comment=${fingerprintId}`,
+    '-metadata', `creation_time=${new Date().toISOString()}`,
+    '-movflags', '+faststart',
+    '-t', num(D),
+    outputPath,
+  );
+
+  return { args, files };
+}

@@ -1,1 +1,89 @@
-# video-making-project
+# 🎬 Monteur Vidéo
+
+Petite application web pour retoucher une vidéo :
+
+- **Musique de fond** : volume, point de départ, boucle, fondu de fin, mixée avec le son d'origine (réglable).
+- **Textes** incrustés : placement à la souris, taille, couleur, contour, fond sombre, plage de temps.
+- **Censure de l'image** : zones dessinées sur la vidéo, en **flou**, **pixellisation** ou **rectangle noir**, chacune sur sa plage de temps. La censure est appliquée *avant* les textes, qui restent donc lisibles.
+- **Censure du son** : passages remplacés par un **bip** ou du **silence**.
+- **Nouvelle empreinte numérique** : chaque export est réencodé (H.264/AAC), les métadonnées d'origine sont supprimées et un identifiant unique est inscrit. L'empreinte SHA-256 d'origine et la nouvelle sont affichées après l'export.
+- Aperçu en direct dans le navigateur (zones censurées, textes, musique, bips), timeline, raccourcis clavier. Fonctionne aussi sur mobile.
+
+## Stack
+
+| Partie | Techno |
+| --- | --- |
+| Interface | React 19 + TypeScript, Vite |
+| API | Node.js (≥ 20) + Express 5, Multer pour l'envoi de fichiers |
+| Rendu | FFmpeg (`filter_complex` : `boxblur`, `scale`, `drawbox`, `drawtext`, `amix`, `sine`…) |
+
+## Prérequis
+
+- Node.js 20 ou plus
+- **FFmpeg** et **ffprobe** dans le `PATH` (ou via `FFMPEG_PATH` / `FFPROBE_PATH`)
+  - Windows : `winget install ffmpeg`
+  - macOS : `brew install ffmpeg`
+  - Linux : `sudo apt install ffmpeg`
+
+## Démarrer
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Ouvre http://localhost:5173 (l'API tourne sur le port 3001).
+
+En production :
+
+```bash
+npm run build
+```
+
+```bash
+npm start
+```
+
+Tout est alors servi sur http://localhost:3001.
+
+## Tests
+
+```bash
+npm test
+```
+
+Il y a des tests unitaires sur la validation et la construction de la commande FFmpeg, ainsi qu'un test d'intégration qui envoie une vidéo à l'API, lance un vrai rendu complet (musique, texte, flou, pixellisation, bip) et vérifie le fichier obtenu.
+
+## Configuration
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `PORT` | `3001` | Port de l'API |
+| `DATA_DIR` | `./data` | Dossier des fichiers envoyés et des exports (supprimés après 24 h) |
+| `FFMPEG_PATH` / `FFPROBE_PATH` | `ffmpeg` / `ffprobe` | Chemins des binaires |
+| `FONT_FILE` | DejaVu Sans Bold / Arial Bold | Police utilisée pour les textes |
+
+## Organisation
+
+```
+server/
+  app.js            routes HTTP (envoi, rendu, téléchargement, nettoyage)
+  buildCommand.js   construction de la commande FFmpeg (module pur, testé)
+  validate.js       validation / bornage du projet envoyé par le client
+  jobs.js           file de rendus avec progression
+  media.js          ffprobe, police, SHA-256
+web/src/
+  App.tsx           état du projet, raccourcis
+  components/       aperçu, canvas de censure, timeline, panneaux
+  usePreviewAudio.ts  aperçu audio (musique synchronisée, bips)
+test/               tests node:test
+```
+
+## Limites connues
+
+- Les emojis ne peuvent pas être incrustés par FFmpeg : ils sont retirés des textes à l'export.
+- Les zones de censure sont fixes (pas de suivi automatique d'un visage en mouvement) : pour un sujet qui bouge, on enchaîne plusieurs zones sur des plages de temps successives.
+- Un seul rendu à la fois ; les autres attendent dans la file.

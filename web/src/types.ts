@@ -1,0 +1,71 @@
+export interface Media {
+  id: string;
+  name: string;
+  kind: 'video' | 'audio';
+  sha256: string;
+  duration: number;
+  width: number;
+  height: number;
+  hasAudio: boolean;
+  hasVideo: boolean;
+}
+
+interface Timed {
+  id: string;
+  start: number;
+  end: number;
+}
+
+export interface TextItem extends Timed {
+  text: string;
+  /** position du centre, en % de la largeur / hauteur */
+  x: number;
+  y: number;
+  /** taille en % de la hauteur de la vidéo */
+  size: number;
+  color: string;
+  box: boolean;
+  outline: boolean;
+}
+
+export type CensorMode = 'blur' | 'pixelate' | 'black';
+
+export interface CensorItem extends Timed {
+  /** coin haut-gauche et dimensions, en % */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  mode: CensorMode;
+}
+
+export interface BleepItem extends Timed {
+  mode: 'beep' | 'mute';
+}
+
+export interface MusicSettings {
+  volume: number;
+  offset: number;
+  loop: boolean;
+  fadeOut: number;
+}
+
+export interface Project {
+  texts: TextItem[];
+  censors: CensorItem[];
+  bleeps: BleepItem[];
+  music: MusicSettings;
+  originalVolume: number;
+  beepVolume: number;
+}
+
+export interface Job {
+  id: string;
+  status: 'queued' | 'running' | 'done' | 'error';
+  progress: number;
+  error: string | null;
+  sourceSha256: string;
+  output: { fingerprintId: string; sha256: string } | null;
+}
+
+export type Selection = { kind: 'text' | 'censor' | 'bleep'; id: string } | null;

@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { buildRenderArgs, regionToPixels } from '../server/buildCommand.js';
+import { createApp } from '../server/app.js';
+import { probe } from '../server/media.js';
+import { ValidationError, validateProject } from '../server/validate.js';
+
+const video = { path: 'in.mp4', width: 1280, height: 720, duration: 10, hasAudio: true };
+const base = (extra = {}) => validateProject({ ...extra }, video.duration);
+const filterOf = (args) => args[args.indexOf('-filter_complex') + 1];
+
+describe('validateProject', () => {
+  test('valeurs par défaut', () => {
+    const p = base();
+    assert.deepEqual(p.texts, []);
+    assert.equal(p.originalVolume, 1);
+    assert.equal(p.music.id, null);
+  });
+
+  test('borne les valeurs et rejette les plages vides', () => {
+    const p = base({ censors: [{ x: -10, y: 50, w: 500, h: 10, start: 2, end: 99, mode: 'nope' }] });
+    assert.deepEqual(p.censors[0], { x: 0, y: 50, w: 100, h: 10, mode: 'blur', start: 2, end: 10 });
+    assert.throws(() => base({ bleeps: [{ start: 5, end: 5 }] }), ValidationError);
+    assert.throws(() => base({ texts: [{ text: '   ' }] }), ValidationError);
+    assert.equal(base({ texts: [{ text: 'Salut 👋🏽 à tous 🇫🇷' }] }).texts[0].text, 'Salut  à tous');
+  });
+});
+
+describe('buildRenderArgs', () => {
+  const build = (project, opts = {}) =>
+    buildRenderArgs({ project, video, music: null, outputPath: 'out.mp4', tmpDir: '/tmp/x', fontFile: '/f.ttf', fingerprintId: 'abc', ...opts });
+
+  test('zones en pixels pairs et dans l\'image', () => {
+    assert.deepEqual(regionToPixels({ x: 95, y: 95, w: 20, h: 20 }, 1280, 720), { x: 1024, y: 576, w: 256, h: 144 });
+  });
+
+  test('censure : flou, pixellisation, noir, puis texte', () => {
+    const p = base({
+      censors: [
+        { x: 10, y: 10, w: 20, h: 20, start: 1, end: 3, mode: 'blur' },
+        { x: 50, y: 50, w: 20, h: 20, start: 2, end: 4, mode: 'pixelate' },
+        { x: 0, y: 0, w: 10, h: 10, start: 0, end: 1, mode: 'black' },
+      ],
+      texts: [{ text: "C'est 100% : OK", start: 0, end: 5 }],
+    });
+    const { args, files } = build(p);
+    const f = filterOf(args);
+    assert.match(f, /boxblur=/);
+    assert.match(f, /flags=neighbor/);
+    assert.match(f, /drawbox=.*t=fill:enable='between\(t,0,1\)'/);
+    assert.ok(f.indexOf('drawtext') > f.indexOf('drawbox'), 'le texte vient après la censure');
+    assert.deepEqual(files, [{ path: path.join('/tmp/x', 'text-0.txt'), content: "C'est 100% : OK" }]);
+  });
+
+  test('bips : son coupé et bip généré', () => {
+    const p = base({ bleeps: [{ start: 1, end: 2, mode: 'beep' }, { start: 4, end: 5, mode: 'mute' }] });
+    const f = filterOf(build(p).args);
+    assert.match(f, /\[0:a\]volume='if\(between\(t,1,2\)\+between\(t,4,5\),0,1\)'/);
+    assert.match(f, /sine=.*volume='if\(between\(t,1,2\),0\.3,0\)'/);
+    assert.match(f, /amix=inputs=2/);
+  });
+
+  test('musique en boucle avec décalage', () => {
+    const p = base({ music: { id: 'm', volume: 0.5, offset: 12, loop: true, fadeOut: 2 } });
+    const { args } = build(p, { music: { path: 'music.mp3' } });
+    const i = args.indexOf('music.mp3');
+    assert.deepEqual(args.slice(i - 5, i + 1), ['-stream_loop', '-1', '-ss', '12', '-i', 'music.mp3']);
+    assert.match(filterOf(args), /afade=t=out:st=8:d=2/);
+  });
+
+  test('vidéo muette sans musique : pas de piste audio', () => {
+    const { args } = build(base(), { video: { ...video, hasAudio: false } });
+    assert.ok(args.includes('-an'));
+  });
+
+  test('nouvelle empreinte : métadonnées supprimées', () => {
+    const { args } = build(base());
+    assert.ok(args.join(' ').includes('-map_metadata -1'));
+    assert.ok(args.includes('comment=abc'));
+  });
+});
+
+describe('rendu réel avec FFmpeg', () => {
+  let dir;
+  let server;
+  let url;
+
+  before(async () => {
+    dir = mkdtempSync(path.join(tmpdir(), 'vmp-'));
+    const gen = (out, lavfi) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...lavfi, out]);
+    gen(path.join(dir, 'in.mp4'), [
+      '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25:duration=3',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
+      '-c:v', 'libx264', '-c:a', 'aac', '-shortest', '-metadata', 'title=Original',
+    ]);
+    gen(path.join(dir, 'music.mp3'), ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=1']);
+    const app = await createApp({ dataDir: path.join(dir, 'data') });
+    server = app.listen(0);
+    url = `http://localhost:${server.address().port}`;
+  });
+
+  after(() => {
+    server?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const uploadFile = async (name) => {
+    const form = new FormData();
+    form.append('file', new Blob([readFileSync(path.join(dir, name))]), name);
+    const res = await fetch(`${url}/api/media`, { method: 'POST', body: form });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  test('envoi, rendu complet et téléchargement', async () => {
+    const v = await uploadFile('in.mp4');
+    assert.equal(v.kind, 'video');
+    assert.equal(v.width, 640);
+    const m = await uploadFile('music.mp3');
+    assert.equal(m.kind, 'audio');
+
+    const res = await fetch(`${url}/api/render`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        videoId: v.id,
+        music: { id: m.id, volume: 0.5, loop: true, fadeOut: 1 },
+        texts: [{ text: 'Bonjour\nà tous', x: 50, y: 80, size: 8, box: true, start: 0, end: 3 }],
+        censors: [
+          { x: 10, y: 10, w: 30, h: 30, start: 0.5, end: 2, mode: 'blur' },
+          { x: 60, y: 10, w: 30, h: 30, start: 0, end: 3, mode: 'pixelate' },
+        ],
+        bleeps: [{ start: 1, end: 1.5, mode: 'beep' }],
+      }),
+    });
+    assert.equal(res.status, 202);
+    let job = await res.json();
+    while (job.status === 'queued' || job.status === 'running') {
+      await new Promise((r) => setTimeout(r, 200));
+      job = await (await fetch(`${url}/api/jobs/${job.id}`)).json();
+    }
+    assert.equal(job.status, 'done', job.error);
+    assert.notEqual(job.output.sha256, job.sourceSha256);
+
+    const dl = await fetch(`${url}/api/jobs/${job.id}/download`);
+    assert.equal(dl.status, 200);
+    const out = path.join(dir, 'out.mp4');
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(out, Buffer.from(await dl.arrayBuffer()));
+    const info = await probe(out);
+    assert.equal(info.hasAudio, true);
+    assert.ok(Math.abs(info.duration - 3) < 0.2, `durée ${info.duration}`);
+    const tags = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', out]).toString();
+    assert.ok(!tags.includes('Original'), 'métadonnées d\'origine supprimées');
+    assert.ok(tags.includes(job.output.fingerprintId));
+  });
+
+  test('refuse un projet invalide', async () => {
+    const v = await uploadFile('in.mp4');
+    const res = await fetch(`${url}/api/render`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ videoId: v.id, bleeps: [{ start: 2, end: 1 }] }),
+    });
+    assert.equal(res.status, 400);
+  });
+});
