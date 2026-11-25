@@ -200,7 +200,8 @@ export function Preview(props: Props) {
       <SvgFilters>
         <SvgFilterDef id="vf-main" ops={ops} sharpen={fx.sharpen} blurPx={blurPx} />
       </SvgFilters>
-      <div ref={previewRef} className="preview" style={{ aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` }}>
+      <div className="preview-box">
+      <div ref={previewRef} className="preview" style={{ aspectRatio: String(ratio), width: `min(100cqw, calc(100cqh * ${ratio}))` }}>
         <video ref={videoRef} src={src} playsInline preload="auto" crossOrigin="anonymous" style={{
             filter: baseFilter || undefined,
             // recadrage : même zone que le crop FFmpeg ; fond flouté : l'image est composée dans le canvas
@@ -311,6 +312,7 @@ export function Preview(props: Props) {
             return <div className="draw-rect" style={{ left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` }} />;
           })()}
         </div>
+      </div>
       </div>
     </div>
   );

@@ -40,14 +40,19 @@ export function usePreviewAudio(
     const sync = () => {
       const audio = audioRef.current;
       if (!audio) return;
-      const { offset, end, speed, loop } = projectRef.current.music;
+      const { offset, end, speed, loop, delay, until } = projectRef.current.music;
       const edit = projectRef.current.edit;
       if (!audio.duration) return;
       // temps dans la vidéo finale -> position dans l'extrait de musique
       const tOut = Math.max(0, (video.currentTime - edit.trimStart) / edit.speed);
+      // en dehors de sa place sur la timeline : musique coupée
+      if (tOut < delay || (until != null && tOut >= until)) {
+        audio.pause();
+        return;
+      }
       const segEnd = Math.min(end ?? audio.duration, audio.duration);
       const segLen = Math.max(0.05, segEnd - offset);
-      let pos = tOut * speed;
+      let pos = (tOut - delay) * speed;
       if (pos >= segLen) {
         if (!loop) {
           audio.pause();
@@ -99,8 +104,9 @@ export function usePreviewAudio(
 
     const audio = audioRef.current;
     if (audio) {
-      const { volume, fadeOut } = project.music;
-      const fade = fadeOut > 0 ? Math.min(1, Math.max(0, (duration - currentTime) / fadeOut)) : 1;
+      const { volume, fadeOut, until } = project.music;
+      const stop = until ?? duration;
+      const fade = fadeOut > 0 ? Math.min(1, Math.max(0, (stop - currentTime) / fadeOut)) : 1;
       audio.volume = Math.min(1, volume * fade);
     }
 

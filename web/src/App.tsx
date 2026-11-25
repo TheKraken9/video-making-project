@@ -17,7 +17,7 @@ const emptyProject = (duration = 0): Project => ({
   texts: [],
   censors: [],
   bleeps: [],
-  music: { volume: 0.6, offset: 0, end: null, speed: 1, loop: true, fadeOut: 2 },
+  music: { volume: 0.6, offset: 0, end: null, speed: 1, loop: true, fadeOut: 2, delay: 0, until: null },
   originalVolume: 1,
   beepVolume: 0.3,
   saturation: { enabled: false, level: 7, start: 0, end: duration },
@@ -112,15 +112,21 @@ export function App() {
   }, [speed, video]);
 
   // Modifier la coupe / la vitesse : les éléments sont recalés sur la nouvelle durée
-  const setEdit = (change: Partial<EditSettings>) => {
+  /** shift : décalage (s) appliqué aux éléments, pour qu'ils restent calés sur le contenu quand on coupe le début */
+  const setEdit = (change: Partial<EditSettings>, shift = 0) => {
     setProject((cur) => {
       const next = { ...cur.edit, ...change };
       const oldD = (cur.edit.trimEnd - cur.edit.trimStart) / cur.edit.speed;
       const D = (next.trimEnd - next.trimStart) / next.speed;
       const fit = <T extends { start: number; end: number }>(it: T): T => {
-        const end = it.end >= oldD - 0.01 ? D : Math.min(it.end, D); // « jusqu'à la fin » suit la nouvelle fin
-        return { ...it, end, start: Math.min(it.start, Math.max(0, end - 0.1)) };
+        const s0 = Math.max(0, it.start + shift);
+        const e0 = it.end >= oldD - 0.01 ? D : it.end + shift; // « jusqu'à la fin » suit la nouvelle fin
+        const end = clamp(e0, Math.min(D, 0.1), D);
+        return { ...it, end, start: Math.min(s0, Math.max(0, end - 0.1)) };
       };
+      const m = cur.music;
+      const delay = clamp(m.delay + shift, 0, Math.max(0, D - 0.1));
+      const until = m.until == null || m.until >= oldD - 0.01 ? null : clamp(m.until + shift, delay + 0.1, D);
       return {
         ...cur,
         edit: next,
@@ -128,6 +134,7 @@ export function App() {
         censors: cur.censors.map(fit),
         bleeps: cur.bleeps.map(fit),
         saturation: fit(cur.saturation),
+        music: { ...m, delay, until: until != null && until >= D - 0.01 ? null : until },
       };
     });
     const v = videoRef.current;
@@ -292,6 +299,17 @@ export function App() {
             onSeek={seek}
             onTogglePlay={togglePlay}
             onSelect={select}
+            video={video}
+            music={music}
+            onUpdateItem={(kind, id, range) => updateList(listKey[kind], id, range)}
+            onUpdateMusic={(p) => patch({ music: { ...project.music, ...p } })}
+            onTrimVideo={(dStart, dEnd) => {
+              // décalages en secondes de la vidéo finale -> secondes de la vidéo d'origine
+              const ts = clamp(trimStart + dStart * speed, 0, trimEnd - 0.2);
+              const te = clamp(trimEnd + dEnd * speed, ts + 0.2, video.duration);
+              setEdit({ trimStart: ts, trimEnd: te }, -(ts - trimStart) / speed);
+            }}
+            onOpenTab={setTab}
           />
         </section>
 

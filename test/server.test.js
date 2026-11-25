@@ -163,6 +163,13 @@ describe('buildRenderArgs', () => {
     assert.match(f, /afade=t=out:st=8:d=2/);
   });
 
+  test('musique placée sur la timeline : début retardé et fin anticipée', () => {
+    const p = validateProject({ music: { id: 'm', volume: 1, delay: 2, until: 7, loop: true, fadeOut: 1 } }, 10, 60);
+    const f = filterOf(build(p, { music: { path: 'music.mp3', duration: 60 } }).args);
+    assert.match(f, /atrim=duration=5,asetpts=PTS-STARTPTS,afade=t=out:st=4:d=1,adelay=delays=2000:all=1\[amusic\]/);
+    assert.throws(() => validateProject({ music: { delay: 5, until: 5 } }, 10, 60), ValidationError);
+  });
+
   test('montage : coupe et vitesse appliquées en premier', () => {
     const p = validateProject({ edit: { trimStart: 2, trimEnd: 8, speed: 2 }, texts: [{ image: PNG, start: 0, end: 99 }] }, 10);
     assert.equal(p.duration, 3);
@@ -282,7 +289,7 @@ describe('rendu réel avec FFmpeg', () => {
       body: JSON.stringify({
         videoId: v.id,
         edit: { trimStart: 0.5, trimEnd: 3, speed: 1.25, aspect: '9:16', posX: 30 },
-        music: { id: m.id, volume: 0.5, loop: true, fadeOut: 1, speed: 0.8 },
+        music: { id: m.id, volume: 0.5, loop: true, fadeOut: 1, speed: 0.8, delay: 0.3, until: 1.8 },
         texts: [{ image: textPng, start: 0, end: 2 }],
         filter: { preset: 'vintage', intensity: 0.8, adjust: { temperature: 30, vignette: 50, grain: 30, sharpen: 40, blur: 10 } },
         censors: [

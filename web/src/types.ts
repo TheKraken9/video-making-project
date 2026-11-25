@@ -78,6 +78,10 @@ export interface MusicSettings {
   end: number | null;
   speed: number;
   loop: boolean;
+  /** début de la musique dans la vidéo finale (s) */
+  delay: number;
+  /** fin de la musique dans la vidéo finale (s), null = jusqu'au bout */
+  until: number | null;
   fadeOut: number;
 }
 

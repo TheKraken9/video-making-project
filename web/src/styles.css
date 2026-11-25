@@ -1021,3 +1021,138 @@ select {
 .adjust-row .field {
   margin-bottom: 8px;
 }
+
+/* ---------- Mise en page fixe (façon OBS / CapCut) ----------
+   La vidéo et la timeline restent visibles ; seul le panneau de droite défile. */
+.app {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.workspace {
+  min-height: 0;
+  overflow: hidden;
+}
+.stage {
+  min-height: 0;
+  overflow: hidden;
+  gap: 10px;
+}
+.preview-wrap {
+  flex: 1 1 auto;
+  min-height: 180px;
+  width: 100%;
+}
+.preview-box {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sidebar {
+  min-height: 0;
+  overflow: hidden;
+}
+.sidebar .panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------- Timeline interactive ---------- */
+.timeline {
+  flex: 0 0 auto;
+  max-height: 42%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.tracks-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.track,
+.track-label {
+  height: auto;
+}
+.track-video .clip {
+  background: color-mix(in srgb, #2fbf71 50%, transparent);
+}
+.track-music .clip {
+  background: color-mix(in srgb, #e05a9c 55%, transparent);
+}
+.clip {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  bottom: auto;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.clip.dragging {
+  cursor: grabbing;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  z-index: 2;
+}
+.clip-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 4px;
+  pointer-events: none;
+}
+.clip-handle {
+  flex: 0 0 8px;
+  align-self: stretch;
+  cursor: ew-resize;
+  background: rgba(255, 255, 255, 0.18);
+}
+.clip-handle.left {
+  border-radius: 5px 0 0 5px;
+}
+.clip-handle.right {
+  border-radius: 0 5px 5px 0;
+}
+.clip:hover .clip-handle,
+.clip.selected .clip-handle {
+  background: rgba(255, 255, 255, 0.55);
+}
+.snap-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: #ffcc00;
+  pointer-events: none;
+}
+
+/* Petits écrans : page qui défile normalement */
+@media (max-width: 900px) {
+  .app {
+    height: auto;
+    overflow: visible;
+  }
+  .workspace,
+  .stage,
+  .sidebar {
+    overflow: visible;
+  }
+  .preview-box {
+    height: 55vh;
+    flex: none;
+  }
+  .timeline {
+    max-height: none;
+  }
+}

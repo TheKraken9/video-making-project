@@ -12,6 +12,8 @@ Petite application web pour retoucher une vidéo :
 - **Zones (optionnel)** : rectangles dessinés sur la vidéo, en saturation, flou, pixellisation ou noir, chacun sur sa période. Les textes sont ajoutés en dernier et restent nets.
 - **Censure du son** : passages remplacés par un **bip** ou du **silence**.
 - **Nouvelle empreinte numérique** : chaque export est réencodé (H.264/AAC), les métadonnées d'origine sont supprimées et un identifiant unique est inscrit. L'empreinte SHA-256 d'origine et la nouvelle sont affichées après l'export.
+- **Timeline interactive** (façon OBS / CapCut) : pistes Vidéo, Textes, Musique, Censure, Bips. On glisse un bloc pour le déplacer et on tire ses bords pour changer son début et sa fin, avec aimantation sur la tête de lecture et les autres blocs. Les blocs qui se chevauchent s'empilent sur plusieurs lignes. Rogner le bloc vidéo coupe la vidéo, et les autres blocs restent calés sur le contenu. La musique peut commencer et finir n'importe où.
+- **Mise en page fixe** : la vidéo et la timeline restent toujours visibles, seul le panneau de réglages de droite défile.
 - Aperçu en direct dans le navigateur (zones censurées, textes, musique, bips), timeline, raccourcis clavier. Fonctionne aussi sur mobile.
 
 ## Stack

@@ -113,7 +113,13 @@ export function validateProject(input, sourceDuration, musicDuration = Infinity)
     speed: number(m.speed, 0.25, 4, 1),
     loop: m.loop !== false,
     fadeOut: number(m.fadeOut, 0, 10, 2),
+    /** placement dans la vidéo finale : début et fin (null = jusqu'au bout) */
+    delay: number(m.delay, 0, Math.max(0, duration - 0.1), 0),
+    until: m.until == null || m.until === '' ? null : number(m.until, 0, duration, duration),
   };
+  if (music.until != null && music.until - music.delay < 0.1) {
+    throw new ValidationError('Musique : la fin dans la vidéo doit être après son début.');
+  }
 
   if (music.end != null && music.end - music.offset < 0.2) {
     throw new ValidationError('Musique : la fin doit être au moins 0,2 s après le début.');

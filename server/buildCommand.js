@@ -218,15 +218,22 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
       'aresample=48000',
       ...atempoChain(m.speed),
     ];
-    // Répétition de l'extrait choisi s'il est plus court que la vidéo
+    // Place de la musique sur la timeline : de « delay » à « until » (ou la fin de la vidéo)
+    const len = Math.max(0.1, (m.until ?? D) - m.delay);
+    // Répétition de l'extrait choisi s'il est plus court que sa place
     const segOut = (segEnd - m.offset) / m.speed;
-    if (m.loop && segOut < D) {
-      chain.push(`aloop=loop=${Math.ceil(D / segOut)}:size=${Math.ceil(segOut * 48000)}`);
+    if (m.loop && segOut < len) {
+      chain.push(`aloop=loop=${Math.ceil(len / segOut)}:size=${Math.ceil(segOut * 48000)}`);
     }
-    chain.push(`volume=${num(m.volume)}`, `atrim=duration=${num(D)}`, 'asetpts=PTS-STARTPTS');
-    if (project.music.fadeOut > 0) {
-      const d = Math.min(project.music.fadeOut, D);
-      chain.push(`afade=t=out:st=${num(Math.max(0, D - d))}:d=${num(d)}`);
+    chain.push(`volume=${num(m.volume)}`, `atrim=duration=${num(len)}`, 'asetpts=PTS-STARTPTS');
+    const playLen = Math.min(len, m.loop ? len : segOut);
+    if (m.fadeOut > 0) {
+      const d = Math.min(m.fadeOut, playLen);
+      chain.push(`afade=t=out:st=${num(Math.max(0, playLen - d))}:d=${num(d)}`);
+    }
+    if (m.delay > 0) {
+      const ms = Math.round(m.delay * 1000);
+      chain.push(`adelay=delays=${ms}:all=1`);
     }
     graph.push(`[1:a]${chain.join(',')}[amusic]`);
     mix.push('[amusic]');
