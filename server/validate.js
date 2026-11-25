@@ -1,6 +1,6 @@
 // Valide et normalise un projet reçu du client.
 
-import { FILTER_PRESETS } from '../shared/filters.js';
+import { ADJUSTMENTS, FILTER_PRESETS } from '../shared/filters.js';
 
 export class ValidationError extends Error {}
 
@@ -79,6 +79,7 @@ export function validateProject(input, sourceDuration, musicDuration = Infinity)
   const filter = {
     preset: FILTER_PRESETS.some((p) => p.id === f.preset) ? f.preset : 'none',
     intensity: number(f.intensity, 0, 1, 1),
+    adjust: Object.fromEntries(ADJUSTMENTS.map((a) => [a.id, number(f.adjust?.[a.id], a.min, a.max, 0)])),
   };
 
   const censors = list(input.censors, LIMITS.censors, 'Zones de censure').map((c, i) => ({

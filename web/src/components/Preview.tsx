@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type RefObject } from 'react';
 import type { CensorItem, Media, Project, Selection, TextItem } from '../types';
 import { clamp, isActive } from '../utils';
 import { CensorCanvas } from './CensorCanvas';
 import { saturationFilter } from '../saturation';
 import { cropRect, outputSize } from '../frame';
-import { cssFilter, filterOps } from '../../../shared/filters.js';
+import { colorOps, spatialEffects } from '../../../shared/filters.js';
+import { EffectsCanvas } from './EffectsCanvas';
+import { SvgFilterDef, SvgFilters } from './SvgFilter';
 import { COLOR_SWATCHES, layoutText } from '../textRender';
 import { TextCanvas } from './TextCanvas';
 
@@ -111,8 +113,21 @@ export function Preview(props: Props) {
   const isSel = (kind: string, id: string) => selection?.kind === kind && selection.id === id;
 
   const sat = project.saturation;
-  // filtre couleur puis saturation : même ordre que le rendu FFmpeg
-  const colorFilter = cssFilter(filterOps(project.filter.preset, project.filter.intensity));
+  // Taille affichée de l'aperçu (pour convertir le flou en pixels écran)
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [displayH, setDisplayH] = useState(0);
+  useEffect(() => {
+    const ro = new ResizeObserver(([e]) => setDisplayH(e.contentRect.height));
+    ro.observe(previewRef.current!);
+    return () => ro.disconnect();
+  }, []);
+
+  // filtre + réglages (SVG, mêmes calculs que FFmpeg), puis saturation : même ordre que le rendu
+  const ops = colorOps(project.filter);
+  const fx = spatialEffects(project.filter.adjust);
+  const blurPx = (fx.blur * displayH) / 1080;
+  const hasLook = ops.length > 0 || fx.sharpen > 0 || blurPx > 0;
+  const colorFilter = hasLook ? 'url(#vf-main)' : '';
   const baseFilter = [colorFilter, sat.enabled && isActive(sat, currentTime) ? saturationFilter(sat.level) : ''].filter(Boolean).join(' ');
   const selectedText = selection?.kind === 'text' ? project.texts.find((t) => t.id === selection.id) : undefined;
 
@@ -182,7 +197,10 @@ export function Preview(props: Props) {
       {overflowing.length > 0 && (
         <div className="preview-warning">⚠ Un texte dépasse du cadre : réduis sa taille ou ajoute un retour à la ligne.</div>
       )}
-      <div className="preview" style={{ aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` }}>
+      <SvgFilters>
+        <SvgFilterDef id="vf-main" ops={ops} sharpen={fx.sharpen} blurPx={blurPx} />
+      </SvgFilters>
+      <div ref={previewRef} className="preview" style={{ aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` }}>
         <video ref={videoRef} src={src} playsInline preload="auto" crossOrigin="anonymous" style={{
             filter: baseFilter || undefined,
             // recadrage : même zone que le crop FFmpeg ; fond flouté : l'image est composée dans le canvas
@@ -192,6 +210,7 @@ export function Preview(props: Props) {
           }}
         />
         <CensorCanvas videoRef={videoRef} crop={blurFit ? null : crop} out={out} censors={project.censors} currentTime={currentTime} baseFilter={baseFilter} />
+        <EffectsCanvas vignette={fx.vignette} grain={fx.grain} ratio={ratio} currentTime={currentTime} />
         <TextCanvas texts={project.texts} out={out} currentTime={currentTime} selectedId={selectedText?.id ?? null} />
         <div
           ref={overlayRef}

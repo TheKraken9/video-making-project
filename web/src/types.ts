@@ -49,6 +49,8 @@ export interface FilterSettings {
   preset: string;
   /** 0 = aucun effet, 1 = filtre complet */
   intensity: number;
+  /** réglages manuels (exposure, contrast, temperature, vignette…), -100 à 100 */
+  adjust: Record<string, number>;
 }
 
 export type CensorMode = 'saturate' | 'blur' | 'pixelate' | 'black';

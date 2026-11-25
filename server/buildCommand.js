@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { BLUR_BG, cropRect, outputSize } from './frame.js';
 import { saturationLut } from './saturation.js';
-import { filterLut, filterOps } from '../shared/filters.js';
+import { colorOps, filterLut, spatialEffects } from '../shared/filters.js';
 
 const num = (n) => String(Math.round(n * 1000) / 1000);
 const even = (n) => Math.max(2, Math.floor(n / 2) * 2);
@@ -149,12 +149,19 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
     graph.push(`[0:v]${base.join(',')}[vcut]`);
   }
   let cur = '[vcut]';
-  // Filtre couleur (Éclatant, N&B, Vintage…), avant la saturation et la censure
-  const ops = filterOps(project.filter.preset, project.filter.intensity);
+  // Filtre + réglages de couleur (une seule table), puis netteté et flou
+  const ops = colorOps(project.filter);
+  const fx = spatialEffects(project.filter.adjust);
+  const look = [];
   if (ops.length) {
     const file = path.join(tmpDir, 'filter.cube');
     files.push({ path: file, content: filterLut(ops) });
-    graph.push(`${cur}lut3d=file=${quoteFilterValue(file)}[vfilter]`);
+    look.push(`lut3d=file=${quoteFilterValue(file)}`);
+  }
+  if (fx.sharpen > 0) look.push(`unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=${num(fx.sharpen)}`);
+  if (fx.blur > 0) look.push(`gblur=sigma=${num((fx.blur * frame.height) / 1080)}`);
+  if (look.length) {
+    graph.push(`${cur}${look.join(',')}[vfilter]`);
     cur = '[vfilter]';
   }
   const sat = project.saturation;
@@ -167,6 +174,18 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
     graph.push(...parts);
     cur = out;
   });
+
+  // Vignette (masque calculé une fois, même formule que l'aperçu) puis grain
+  if (fx.vignette > 0) {
+    const a = `255*${num(fx.vignette)}*pow(clip((hypot((X/W-0.5)*2,(Y/H-0.5)*2)/sqrt(2)-0.3)/0.7,0,1),1.6)`;
+    graph.push(`color=c=black:s=${frame.width}x${frame.height}:d=1:r=1,format=rgba,geq=r=0:g=0:b=0:a='${a}'[vigmask]`);
+    graph.push(`${cur}[vigmask]overlay=0:0[vvig]`);
+    cur = '[vvig]';
+  }
+  if (fx.grain > 0) {
+    graph.push(`${cur}noise=alls=${Math.round(fx.grain)}:allf=t+u[vgrain]`);
+    cur = '[vgrain]';
+  }
 
   // Textes en dernier : ils restent nets (ni saturés, ni floutés)
   project.texts.forEach((text, i) => {

@@ -3,6 +3,7 @@ import { mediaUrl, uploadMedia } from './api';
 import { ExportPanel } from './components/ExportPanel';
 import { FiltersPanel } from './components/FiltersPanel';
 import { cropRect, outputSize } from './frame';
+import { emptyAdjust } from '../../shared/filters.js';
 import { AudioPanel, CensorPanel, EditPanel, TextPanel } from './components/Panels';
 import { Preview, type Tool } from './components/Preview';
 import { Timeline } from './components/Timeline';
@@ -12,7 +13,7 @@ import { usePreviewAudio } from './usePreviewAudio';
 
 const emptyProject = (duration = 0): Project => ({
   edit: { trimStart: 0, trimEnd: duration, speed: 1, aspect: 'original', fit: 'crop', posX: 50, posY: 50 },
-  filter: { preset: 'none', intensity: 1 },
+  filter: { preset: 'none', intensity: 1, adjust: emptyAdjust() },
   texts: [],
   censors: [],
   bleeps: [],

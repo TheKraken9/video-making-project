@@ -7,7 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { atempoChain, buildRenderArgs, regionToPixels } from '../server/buildCommand.js';
 import { saturationLut } from '../server/saturation.js';
 import { cropRect, outputSize } from '../server/frame.js';
-import { applyOps, cssFilter, filterOps } from '../shared/filters.js';
+import { adjustOps, applyOps, filterOps, FILTER_PRESETS, spatialEffects, svgMatrixValues, vignetteAlpha } from '../shared/filters.js';
 import { createApp } from '../server/app.js';
 import { probe } from '../server/media.js';
 import { ValidationError, validateProject } from '../server/validate.js';
@@ -40,7 +40,11 @@ describe('filtres couleur', () => {
   test('presets : opérations, intensité et CSS', () => {
     assert.deepEqual(filterOps('none'), []);
     assert.deepEqual(filterOps('bw', 0.5), [['grayscale', 0.5], ['contrast', 1.075]]);
-    assert.equal(cssFilter(filterOps('warm')), 'sepia(0.3) saturate(1.4) hue-rotate(-10deg) brightness(1.05)');
+    assert.ok(FILTER_PRESETS.length >= 30, `${FILTER_PRESETS.length} filtres`);
+    assert.equal(new Set(FILTER_PRESETS.map((p) => p.id)).size, FILTER_PRESETS.length, 'identifiants uniques');
+    // matrice SVG : 20 valeurs, identité pour contraste 1
+    assert.equal(svgMatrixValues('contrast', 1), '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0');
+    assert.equal(svgMatrixValues('temperature', 1).split(' ')[4], '0.03', 'décalage rouge en 5e position');
   });
 
   test('formules : N&B donne du gris, négatif inverse, identité sans opération', () => {
@@ -48,6 +52,24 @@ describe('filtres couleur', () => {
     assert.ok(Math.abs(r - g) < 1e-9 && Math.abs(g - b) < 1e-9);
     assert.deepEqual(applyOps(filterOps('invert'), [1, 0, 0.25]), [0, 1, 0.75]);
     assert.deepEqual(applyOps([], [0.3, 0.4, 0.5]), [0.3, 0.4, 0.5]);
+  });
+
+  test('réglages manuels : opérations et effets', () => {
+    assert.deepEqual(adjustOps({}), []);
+    assert.deepEqual(adjustOps({ exposure: 100, contrast: -50, hue: 50 }), [['brightness', 2], ['contrast', 0.7], ['hue-rotate', 90]]);
+    const [r, , b] = applyOps(adjustOps({ temperature: 100 }), [0.5, 0.5, 0.5]);
+    assert.ok(r > 0.5 && b < 0.5, 'température chaude : plus de rouge, moins de bleu');
+    assert.deepEqual(spatialEffects({ vignette: 100, grain: 50, sharpen: 0, blur: 50 }), { vignette: 0.85, grain: 20, sharpen: 0, blur: 6 });
+    assert.equal(vignetteAlpha(1, 0.5, 0.5), 0, 'centre intact');
+    assert.equal(vignetteAlpha(0.85, 0, 0), 0.85, 'coins assombris');
+  });
+
+  test('commande : netteté, flou, vignette et grain', () => {
+    const p = base({ filter: { preset: 'none', adjust: { sharpen: 50, blur: 50, vignette: 60, grain: 50, saturation: 20 } } });
+    const f = filterOf(buildRenderArgs({ project: p, video, music: null, outputPath: 'o', tmpDir: '/t', fingerprintId: 'a' }).args);
+    assert.match(f, /\[vcut\]lut3d=file='\/t\/filter.cube',unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.75,gblur=sigma=4\[vfilter\]/);
+    assert.match(f, /color=c=black:s=1280x720:d=1:r=1,format=rgba,geq=r=0:g=0:b=0:a='255\*0.51\*pow/);
+    assert.match(f, /\[vvig\]noise=alls=20:allf=t\+u\[vgrain\]/);
   });
 
   test('commande : table de couleurs appliquée avant saturation et textes', () => {
@@ -262,7 +284,7 @@ describe('rendu réel avec FFmpeg', () => {
         edit: { trimStart: 0.5, trimEnd: 3, speed: 1.25, aspect: '9:16', posX: 30 },
         music: { id: m.id, volume: 0.5, loop: true, fadeOut: 1, speed: 0.8 },
         texts: [{ image: textPng, start: 0, end: 2 }],
-        filter: { preset: 'vintage', intensity: 0.8 },
+        filter: { preset: 'vintage', intensity: 0.8, adjust: { temperature: 30, vignette: 50, grain: 30, sharpen: 40, blur: 10 } },
         censors: [
           { x: 10, y: 10, w: 30, h: 30, start: 0.5, end: 2, mode: 'blur' },
           { x: 60, y: 10, w: 30, h: 30, start: 0, end: 3, mode: 'pixelate' },
