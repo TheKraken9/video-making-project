@@ -32,7 +32,7 @@ export async function createApp({ dataDir, staticDir } = {}) {
   });
 
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '80mb' })); // les textes arrivent en images PNG
 
   app.post('/api/media', upload.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Aucun fichier reçu.' });

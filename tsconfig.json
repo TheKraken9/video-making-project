@@ -6,11 +6,12 @@
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
     "strict": true,
+    "allowJs": true,
     "noUnusedLocals": true,
     "skipLibCheck": true,
     "isolatedModules": true,
     "noEmit": true,
     "types": []
   },
-  "include": ["web/src"]
+  "include": ["web/src", "shared"]
 }

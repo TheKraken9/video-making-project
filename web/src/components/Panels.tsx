@@ -1,7 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { uploadMedia } from '../api';
 import type { BleepItem, CensorItem, EditSettings, Media, Project, SaturationSettings, Selection, TextItem } from '../types';
 import { cropAxis, outputSize } from '../frame';
+import { anchorPosition, COLOR_SWATCHES, FONTS } from '../textRender';
 import { formatTime } from '../utils';
 import { Field, Segmented, Slider, TimeRange, Toggle } from './fields';
 import type { Tool } from './Preview';
@@ -215,7 +216,134 @@ function PhrasePicker({ onPick }: { onPick: (text: string) => void }) {
   );
 }
 
+/** Styles prêts à l'emploi (comme dans CapCut) : un clic applique police, couleurs et fond. */
+const TEXT_STYLES: { label: string; patch: Partial<TextItem>; preview: CSSProperties }[] = [
+  { label: 'Classique', patch: { font: 'classic', bold: true, italic: false, color: '#ffffff', outline: true, outlineColor: '#000000', background: 'none', shadow: false }, preview: { color: '#fff', WebkitTextStroke: '1px #000', fontWeight: 700 } },
+  { label: 'Sous-titre', patch: { font: 'montserrat', bold: true, italic: false, color: '#ffffff', outline: false, background: 'box', backgroundColor: '#000000', backgroundOpacity: 0.6, shadow: false }, preview: { color: '#fff', background: 'rgba(0,0,0,.6)', fontWeight: 700 } },
+  { label: 'Bulle', patch: { font: 'montserrat', bold: true, italic: false, color: '#111111', outline: false, background: 'pill', backgroundColor: '#ffffff', backgroundOpacity: 1, shadow: false }, preview: { color: '#111', background: '#fff', borderRadius: 99, fontWeight: 700 } },
+  { label: 'Titre', patch: { font: 'anton', bold: false, italic: false, color: '#ffffff', outline: true, outlineColor: '#000000', background: 'none', shadow: true }, preview: { color: '#fff', fontFamily: 'Anton, Impact', textShadow: '0 2px 4px #000' } },
+  { label: 'Néon', patch: { font: 'marker', bold: false, italic: false, color: '#ff2d92', outline: true, outlineColor: '#ffffff', background: 'none', shadow: true }, preview: { color: '#ff2d92', fontFamily: '"Permanent Marker"', textShadow: '0 0 6px #ff2d92' } },
+  { label: 'Élégant', patch: { font: 'playfair', bold: true, italic: true, color: '#ffffff', outline: false, background: 'none', shadow: true }, preview: { color: '#fff', fontFamily: '"Playfair Display", Georgia', fontStyle: 'italic', textShadow: '0 2px 4px #000' } },
+  { label: 'Étiquette', patch: { font: 'mono', bold: true, italic: false, color: '#111111', outline: false, background: 'box', backgroundColor: '#ffcc00', backgroundOpacity: 1, shadow: false }, preview: { color: '#111', background: '#ffcc00', fontFamily: '"Courier New"', fontWeight: 700 } },
+  { label: 'Script', patch: { font: 'pacifico', bold: false, italic: false, color: '#ffffff', outline: false, background: 'none', shadow: true }, preview: { color: '#fff', fontFamily: 'Pacifico', textShadow: '0 2px 4px #000' } },
+];
+
+function ColorRow({ value, onChange }: { value: string; onChange: (c: string) => void }) {
+  return (
+    <div className="color-row">
+      {COLOR_SWATCHES.map((c) => (
+        <button key={c} type="button" className={`swatch ${value === c ? 'on' : ''}`} style={{ background: c }} aria-label={`Couleur ${c}`} onClick={() => onChange(c)} />
+      ))}
+      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Autre couleur" />
+    </div>
+  );
+}
+
+function TextEditor({ t, frame, duration, now, onUpdate }: {
+  t: TextItem;
+  frame: { width: number; height: number };
+  duration: number;
+  now: number;
+  onUpdate: (patch: Partial<TextItem>) => void;
+}) {
+  return (
+    <>
+      <Field label="Texte">
+        <textarea rows={3} value={t.text} maxLength={1000} onChange={(e) => onUpdate({ text: e.target.value })} autoFocus />
+      </Field>
+
+      <span className="field-label">Style rapide</span>
+      <div className="style-grid">
+        {TEXT_STYLES.map((st) => (
+          <button key={st.label} type="button" className="style-tile" onClick={() => onUpdate(st.patch)}>
+            <span style={st.preview}>Aa</span>
+            <small>{st.label}</small>
+          </button>
+        ))}
+      </div>
+
+      <Field label="Police">
+        <select value={t.font} onChange={(e) => onUpdate({ font: e.target.value })}>
+          {FONTS.map((f) => (
+            <option key={f.id} value={f.id} style={{ fontFamily: f.stack }}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <span className="field-label">Couleur du texte</span>
+      <ColorRow value={t.color} onChange={(color) => onUpdate({ color })} />
+
+      <Slider label="Taille" value={t.size} min={1} max={30} step={0.5} format={(v) => `${v} %`} onChange={(size) => onUpdate({ size })} />
+
+      <div className="btn-row">
+        <button type="button" className={`small ${t.bold ? 'primary' : ''}`} onClick={() => onUpdate({ bold: !t.bold })} title="Gras"><b>B</b></button>
+        <button type="button" className={`small ${t.italic ? 'primary' : ''}`} onClick={() => onUpdate({ italic: !t.italic })} title="Italique"><i>I</i></button>
+        <span className="sep" />
+        {(['left', 'center', 'right'] as const).map((a) => (
+          <button key={a} type="button" className={`small ${t.align === a ? 'primary' : ''}`} onClick={() => onUpdate({ align: a })} title={{ left: 'Aligner à gauche', center: 'Centrer les lignes', right: 'Aligner à droite' }[a]}>
+            {{ left: '⫷', center: '☰', right: '⫸' }[a]}
+          </button>
+        ))}
+      </div>
+
+      <span className="field-label">Position dans la vidéo</span>
+      <div className="position-grid">
+        {([0, 1, 2] as const).flatMap((row) =>
+          ([0, 1, 2] as const).map((col) => (
+            <button
+              key={`${row}${col}`}
+              type="button"
+              title={`${['Haut', 'Milieu', 'Bas'][row]} ${['gauche', 'centre', 'droite'][col]}`}
+              onClick={() => onUpdate(anchorPosition(t, frame.width, frame.height, col, row))}
+            >
+              <span className="dot" />
+            </button>
+          )),
+        )}
+      </div>
+
+      <Slider label="Rotation" value={t.rotation} min={-180} max={180} step={1} format={(v) => `${v}°`} onChange={(rotation) => onUpdate({ rotation })} />
+      <Slider label="Inclinaison" value={t.skew} min={-40} max={40} step={1} format={(v) => `${v}°`} onChange={(skew) => onUpdate({ skew })} />
+      <div className="btn-row">
+        {[-15, -5, 0, 5, 15].map((r) => (
+          <button key={r} type="button" className="small" onClick={() => onUpdate({ rotation: r })}>
+            {r > 0 ? `+${r}` : r}°
+          </button>
+        ))}
+      </div>
+
+      <Toggle label="Contour" checked={t.outline} onChange={(outline) => onUpdate({ outline })} />
+      {t.outline && <ColorRow value={t.outlineColor} onChange={(outlineColor) => onUpdate({ outlineColor })} />}
+
+      <span className="field-label">Fond</span>
+      <Segmented
+        value={t.background}
+        options={[
+          { value: 'none', label: 'Aucun' },
+          { value: 'box', label: 'Rectangle' },
+          { value: 'pill', label: 'Bulle' },
+        ]}
+        onChange={(background) => onUpdate({ background })}
+      />
+      {t.background !== 'none' && (
+        <>
+          <ColorRow value={t.backgroundColor} onChange={(backgroundColor) => onUpdate({ backgroundColor })} />
+          <Slider label="Opacité du fond" value={t.backgroundOpacity} min={0.1} max={1} onChange={(backgroundOpacity) => onUpdate({ backgroundOpacity })} />
+        </>
+      )}
+
+      <Toggle label="Ombre portée" checked={t.shadow} onChange={(shadow) => onUpdate({ shadow })} />
+      <Slider label="Opacité du texte" value={t.opacity} min={0.1} max={1} onChange={(opacity) => onUpdate({ opacity })} />
+
+      <TimeRange start={t.start} end={t.end} duration={duration} now={now} onChange={(r) => onUpdate(r)} />
+    </>
+  );
+}
+
 export function TextPanel(props: Common & {
+  frame: { width: number; height: number };
   onAdd: (text?: string) => void;
   onUpdate: (id: string, patch: Partial<TextItem>) => void;
   onDelete: (id: string) => void;
@@ -229,7 +357,9 @@ export function TextPanel(props: Common & {
       <PhrasePicker
         onPick={(text) => (selection?.kind === 'text' ? props.onUpdate(selection.id, { text }) : props.onAdd(text))}
       />
-      {project.texts.length === 0 && <p className="empty">Ajoute un texte, puis fais-le glisser sur la vidéo pour le placer.</p>}
+      {project.texts.length === 0 && (
+        <p className="empty">Ajoute un texte : déplace-le sur la vidéo, agrandis-le avec la poignée ⤡, fais-le pivoter avec ⟳.</p>
+      )}
       {project.texts.map((t) => (
         <Card
           key={t.id}
@@ -239,21 +369,7 @@ export function TextPanel(props: Common & {
           onSelect={() => props.onSelect({ kind: 'text', id: t.id })}
           onDelete={() => props.onDelete(t.id)}
         >
-          <Field label="Texte">
-            <textarea rows={2} value={t.text} maxLength={500} onChange={(e) => props.onUpdate(t.id, { text: e.target.value })} autoFocus />
-          </Field>
-          {/\p{Extended_Pictographic}/u.test(t.text) && <p className="hint">Les emojis ne peuvent pas être incrustés : ils seront retirés à l'export.</p>}
-          <div className="row">
-            <Field label="Couleur">
-              <input type="color" value={t.color} onChange={(e) => props.onUpdate(t.id, { color: e.target.value })} />
-            </Field>
-            <Slider label="Taille" value={t.size} min={2} max={20} step={0.5} format={(v) => `${v} %`} onChange={(v) => props.onUpdate(t.id, { size: v })} />
-          </div>
-          <div className="row">
-            <Toggle label="Contour" checked={t.outline} onChange={(v) => props.onUpdate(t.id, { outline: v })} />
-            <Toggle label="Fond sombre" checked={t.box} onChange={(v) => props.onUpdate(t.id, { box: v })} />
-          </div>
-          <TimeRange start={t.start} end={t.end} duration={duration} now={now} onChange={(r) => props.onUpdate(t.id, r)} />
+          <TextEditor t={t} frame={props.frame} duration={duration} now={now} onUpdate={(patch) => props.onUpdate(t.id, patch)} />
         </Card>
       ))}
     </div>

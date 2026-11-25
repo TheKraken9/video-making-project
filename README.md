@@ -5,7 +5,8 @@ Petite application web pour retoucher une vidéo :
 - **Format / recadrage** : 9:16 vertical (export 1080×1920), 1:1 (1080×1080) ou 4:5 (1080×1350). Deux modes : **Recadrer** (le cadre se déplace à gauche/droite ou haut/bas) ou **Fond flouté** (toute la vidéo reste visible, centrée sur un fond fait d'elle-même, agrandie, floutée et assombrie). L'aperçu montre exactement l'image exportée. Les textes et les zones se placent sur l'image recadrée, et l'aperçu signale un texte qui dépasse.
 - **Montage** : vitesse de la vidéo (×0,25 à ×4, le son garde sa hauteur) et coupe du début et de la fin. Tous les éléments (textes, zones, bips, saturation) se placent sur la timeline de la vidéo finale.
 - **Musique de fond** : volume, vitesse (×0,25 à ×4), extrait coupé (début et fin dans le morceau), répétition de l'extrait, fondu de fin, mixée avec le son d'origine (réglable).
-- **Textes** incrustés : placement à la souris, taille, couleur, contour, fond sombre, plage de temps.
+- **Textes** comme dans CapCut / Messenger : déplacement à la souris avec aimantation au centre, poignées pour **agrandir/réduire** et **faire pivoter** directement sur la vidéo, barre d'outils rapide (couleurs, A−/A+, gras, italique, centrer, dupliquer). Dans le panneau : 8 styles prêts à l'emploi, 8 polices, couleur libre, alignement, position en grille 3×3, **rotation**, **inclinaison**, contour coloré, fond (rectangle ou bulle, couleur et opacité), ombre, opacité. Les emojis sont pris en charge.
+- **Filtres couleur** : Éclatant, Chaud, Froid, Noir & blanc, Noir intense, Sépia, Vintage, Rêve, Dramatique, Rose, Néon, Délavé, Négatif, avec vignettes et intensité réglable.
 - **Phrases au hasard** : importe un fichier `.txt` (une phrase par ligne, `\n` pour un retour à la ligne), puis un bouton place une phrase tirée au hasard sur la vidéo. La liste reste enregistrée dans le navigateur.
 - **Saturation de la vidéo** : effet appliqué à toute l'image (sur toute la durée ou une période choisie). Les couleurs sont poussées jusqu'à l'écrêtage, les blancs sont brûlés, mais le contenu reste visible. L'intensité va de 1 à 10. Le rendu passe par une table de couleurs 3D (`lut3d`) calculée avec la même formule que l'aperçu du navigateur (`brightness` → `contrast` → `saturate`), donc l'export correspond à ce qu'on voit.
 - **Zones (optionnel)** : rectangles dessinés sur la vidéo, en saturation, flou, pixellisation ou noir, chacun sur sa période. Les textes sont ajoutés en dernier et restent nets.
@@ -19,7 +20,7 @@ Petite application web pour retoucher une vidéo :
 | --- | --- |
 | Interface | React 19 + TypeScript, Vite |
 | API | Node.js (≥ 20) + Express 5, Multer pour l'envoi de fichiers |
-| Rendu | FFmpeg (`filter_complex` : `lut3d`, `boxblur`, `scale`, `drawbox`, `drawtext`, `amix`, `sine`…) |
+| Rendu | FFmpeg (`filter_complex` : `lut3d`, `overlay`, `boxblur`, `scale`, `drawbox`, `drawtext`, `amix`, `sine`…) |
 
 ## Prérequis
 
@@ -68,7 +69,6 @@ Il y a des tests unitaires sur la validation et la construction de la commande F
 | `PORT` | `3001` | Port de l'API |
 | `DATA_DIR` | `./data` | Dossier des fichiers envoyés et des exports (supprimés après 24 h) |
 | `FFMPEG_PATH` / `FFPROBE_PATH` | `ffmpeg` / `ffprobe` | Chemins des binaires |
-| `FONT_FILE` | DejaVu Sans Bold / Arial Bold | Police utilisée pour les textes |
 
 ## Organisation
 
@@ -82,14 +82,16 @@ server/
   jobs.js           file de rendus avec progression
   media.js          ffprobe, police, SHA-256
 web/src/
+  textRender.ts     dessin des textes (aperçu ET export : même code)
   App.tsx           état du projet, raccourcis
   components/       aperçu, canvas de censure, timeline, panneaux
   usePreviewAudio.ts  aperçu audio (musique synchronisée, bips)
+shared/filters.js   filtres couleur : CSS pour l'aperçu, table .cube pour FFmpeg
 test/               tests node:test
 ```
 
 ## Limites connues
 
-- Les emojis ne peuvent pas être incrustés par FFmpeg : ils sont retirés des textes à l'export.
+- Les textes sont dessinés par le navigateur et envoyés en images PNG transparentes : l'export est identique à l'aperçu (polices, rotation, emojis).
 - Les zones de censure sont fixes (pas de suivi automatique d'un visage en mouvement) : pour un sujet qui bouge, on enchaîne plusieurs zones sur des plages de temps successives.
 - Un seul rendu à la fois ; les autres attendent dans la file.

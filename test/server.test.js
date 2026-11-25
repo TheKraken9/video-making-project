@@ -7,10 +7,13 @@ import { after, before, describe, test } from 'node:test';
 import { atempoChain, buildRenderArgs, regionToPixels } from '../server/buildCommand.js';
 import { saturationLut } from '../server/saturation.js';
 import { cropRect, outputSize } from '../server/frame.js';
+import { applyOps, cssFilter, filterOps } from '../shared/filters.js';
 import { createApp } from '../server/app.js';
 import { probe } from '../server/media.js';
 import { ValidationError, validateProject } from '../server/validate.js';
 
+// PNG 1x1 transparent : suffit pour les tests unitaires
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const video = { path: 'in.mp4', width: 1280, height: 720, duration: 10, hasAudio: true };
 const base = (extra = {}) => validateProject({ ...extra }, video.duration);
 const filterOf = (args) => args[args.indexOf('-filter_complex') + 1];
@@ -27,14 +30,39 @@ describe('validateProject', () => {
     const p = base({ censors: [{ x: -10, y: 50, w: 500, h: 10, start: 2, end: 99, mode: 'nope' }] });
     assert.deepEqual(p.censors[0], { x: 0, y: 50, w: 100, h: 10, mode: 'saturate', intensity: 7, start: 2, end: 10 });
     assert.throws(() => base({ bleeps: [{ start: 5, end: 5 }] }), ValidationError);
-    assert.throws(() => base({ texts: [{ text: '   ' }] }), ValidationError);
-    assert.equal(base({ texts: [{ text: 'Salut 👋🏽 à tous 🇫🇷' }] }).texts[0].text, 'Salut  à tous');
+    assert.throws(() => base({ texts: [{ start: 0, end: 1 }] }), ValidationError, 'image manquante');
+    assert.throws(() => base({ texts: [{ image: 'data:image/png;base64,AAAA', start: 0, end: 1 }] }), ValidationError, 'pas un PNG');
+    assert.ok(Buffer.isBuffer(base({ texts: [{ image: PNG, start: 0, end: 1 }] }).texts[0].image));
+  });
+});
+
+describe('filtres couleur', () => {
+  test('presets : opérations, intensité et CSS', () => {
+    assert.deepEqual(filterOps('none'), []);
+    assert.deepEqual(filterOps('bw', 0.5), [['grayscale', 0.5], ['contrast', 1.075]]);
+    assert.equal(cssFilter(filterOps('warm')), 'sepia(0.3) saturate(1.4) hue-rotate(-10deg) brightness(1.05)');
+  });
+
+  test('formules : N&B donne du gris, négatif inverse, identité sans opération', () => {
+    const [r, g, b] = applyOps(filterOps('bw'), [0.8, 0.2, 0.1]);
+    assert.ok(Math.abs(r - g) < 1e-9 && Math.abs(g - b) < 1e-9);
+    assert.deepEqual(applyOps(filterOps('invert'), [1, 0, 0.25]), [0, 1, 0.75]);
+    assert.deepEqual(applyOps([], [0.3, 0.4, 0.5]), [0.3, 0.4, 0.5]);
+  });
+
+  test('commande : table de couleurs appliquée avant saturation et textes', () => {
+    const p = base({ filter: { preset: 'vintage', intensity: 1 }, saturation: { enabled: true, level: 5 } });
+    const { args, files } = buildRenderArgs({ project: p, video, music: null, outputPath: 'o.mp4', tmpDir: '/tmp/x', fingerprintId: 'a' });
+    const f = filterOf(args);
+    assert.match(f, /\[vcut\]lut3d=file='\/tmp\/x\/filter.cube'\[vfilter\];\[vfilter\]lut3d=file='\/tmp\/x\/saturation-5.cube'/);
+    assert.ok(files.some((x) => x.path.endsWith('filter.cube') && x.content.startsWith('LUT_3D_SIZE 33')));
+    assert.doesNotMatch(filterOf(buildRenderArgs({ project: base(), video, music: null, outputPath: 'o', tmpDir: '/t', fingerprintId: 'a' }).args), /filter.cube/);
   });
 });
 
 describe('buildRenderArgs', () => {
   const build = (project, opts = {}) =>
-    buildRenderArgs({ project, video, music: null, outputPath: 'out.mp4', tmpDir: '/tmp/x', fontFile: '/f.ttf', fingerprintId: 'abc', ...opts });
+    buildRenderArgs({ project, video, music: null, outputPath: 'out.mp4', tmpDir: '/tmp/x', fingerprintId: 'abc', ...opts });
 
   test('zones en pixels pairs et dans l\'image', () => {
     assert.deepEqual(regionToPixels({ x: 95, y: 95, w: 20, h: 20 }, 1280, 720), { x: 1024, y: 576, w: 256, h: 144 });
@@ -47,28 +75,32 @@ describe('buildRenderArgs', () => {
         { x: 50, y: 50, w: 20, h: 20, start: 2, end: 4, mode: 'pixelate' },
         { x: 0, y: 0, w: 10, h: 10, start: 0, end: 1, mode: 'black' },
       ],
-      texts: [{ text: "C'est 100% : OK", start: 0, end: 5 }],
+      texts: [{ image: PNG, start: 0, end: 5 }],
     });
     const { args, files } = build(p);
     const f = filterOf(args);
     assert.match(f, /boxblur=/);
     assert.match(f, /flags=neighbor/);
     assert.match(f, /drawbox=.*t=fill:enable='between\(t,0,1\)'/);
-    assert.ok(f.indexOf('drawtext') > f.indexOf('drawbox'), 'le texte vient après la censure');
-    assert.deepEqual(files, [{ path: path.join('/tmp/x', 'text-0.txt'), content: "C'est 100% : OK" }]);
+    assert.ok(f.indexOf('[ti0]overlay') > f.indexOf('drawbox'), 'le texte vient après la censure');
+    assert.match(f, /\[1:v\]scale=1280:720,format=rgba\[ti0\]/);
+    assert.match(f, /\[ti0\]overlay=0:0:enable='between\(t,0,5\)'\[vt0\]/);
+    assert.equal(files[0].path, path.join('/tmp/x', 'text-0.png'));
+    assert.ok(Buffer.isBuffer(files[0].content));
+    assert.ok(args.includes(path.join('/tmp/x', 'text-0.png')));
   });
 
   test('saturation de toute la vidéo : table de couleurs, avant les zones et les textes', () => {
     const p = base({
       saturation: { enabled: true, level: 7, start: 1, end: 9 },
       censors: [{ x: 0, y: 0, w: 50, h: 50, start: 0, end: 10, mode: 'saturate', intensity: 7 }],
-      texts: [{ text: 'Salut', start: 0, end: 5 }],
+      texts: [{ image: PNG, start: 0, end: 5 }],
     });
     const { args, files } = build(p);
     const f = filterOf(args);
     assert.match(f, /\[vcut\]lut3d=file='\/tmp\/x\/saturation-7.cube':enable='between\(t,1,9\)'\[vsat\]/);
     assert.match(f, /\[vsat\]split=2/);
-    assert.ok(f.indexOf('drawtext') > f.indexOf('lut3d'));
+    assert.ok(f.indexOf('overlay=0:0') > f.indexOf('lut3d'));
     // même niveau => une seule table générée
     const luts = files.filter((x) => x.path.endsWith('.cube'));
     assert.equal(luts.length, 1);
@@ -110,7 +142,7 @@ describe('buildRenderArgs', () => {
   });
 
   test('montage : coupe et vitesse appliquées en premier', () => {
-    const p = validateProject({ edit: { trimStart: 2, trimEnd: 8, speed: 2 }, texts: [{ text: 'A', start: 0, end: 99 }] }, 10);
+    const p = validateProject({ edit: { trimStart: 2, trimEnd: 8, speed: 2 }, texts: [{ image: PNG, start: 0, end: 99 }] }, 10);
     assert.equal(p.duration, 3);
     assert.equal(p.texts[0].end, 3, 'les temps sont bornés à la durée finale');
     const { args } = build(p, { video: { ...video, fps: 30 } });
@@ -135,7 +167,7 @@ describe('buildRenderArgs', () => {
     const p = validateProject(
       {
         edit: { aspect: '9:16', posX: 0 },
-        texts: [{ text: 'A', size: 5, start: 0, end: 1 }],
+        texts: [{ image: PNG, start: 0, end: 1 }],
         censors: [{ x: 0, y: 0, w: 50, h: 50, start: 0, end: 1, mode: 'black' }],
       },
       10,
@@ -143,18 +175,18 @@ describe('buildRenderArgs', () => {
     const f = filterOf(build(p).args);
     assert.match(f, /setpts=\(PTS-STARTPTS\)\/1,crop=406:720:0:0,scale=1080:1920:flags=lanczos,setsar=1\[vcut\]/);
     assert.match(f, /drawbox=x=0:y=0:w=540:h=960/, 'zone en % du cadre 1080x1920');
-    assert.match(f, /fontsize=96/, 'taille du texte relative à la hauteur 1920');
+    assert.match(f, /scale=1080:1920,format=rgba\[ti0\]/, 'image du texte à la taille de la vidéo finale');
   });
 
   test('fond flouté : vidéo entière centrée sur un fond flouté, puis textes', () => {
-    const p = validateProject({ edit: { aspect: '9:16', fit: 'blur' }, texts: [{ text: 'A', start: 0, end: 1 }] }, 10);
+    const p = validateProject({ edit: { aspect: '9:16', fit: 'blur' }, texts: [{ image: PNG, start: 0, end: 1 }] }, 10);
     const f = filterOf(build(p).args);
     assert.match(f, /split=2\[vbg0\]\[vfg0\]/);
     assert.match(f, /\[vbg0\]scale=134:240:force_original_aspect_ratio=increase,crop=134:240,boxblur=.*,scale=1080:1920:flags=bilinear,colorchannelmixer=rr=0.8/);
     assert.match(f, /\[vfg0\]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2/);
     assert.match(f, /\[vbg\]\[vfg\]overlay=\(W-w\)\/2:\(H-h\)\/2\[vcut\]/);
     assert.doesNotMatch(f, /crop=406/, 'pas de recadrage en mode fond flouté');
-    assert.match(f, /fontsize=/);
+    assert.match(f, /\[ti0\]overlay/);
   });
 
   test('atempo : enchaînement pour les vitesses lentes', () => {
@@ -184,6 +216,7 @@ describe('rendu réel avec FFmpeg', () => {
   let dir;
   let server;
   let url;
+  let textPng;
 
   before(async () => {
     dir = mkdtempSync(path.join(tmpdir(), 'vmp-'));
@@ -194,6 +227,8 @@ describe('rendu réel avec FFmpeg', () => {
       '-c:v', 'libx264', '-c:a', 'aac', '-shortest', '-metadata', 'title=Original',
     ]);
     gen(path.join(dir, 'music.mp3'), ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=1']);
+    gen(path.join(dir, 'text.png'), ['-f', 'lavfi', '-i', 'color=c=red@0.5:s=1080x1920,format=rgba', '-frames:v', '1']);
+    textPng = `data:image/png;base64,${readFileSync(path.join(dir, 'text.png')).toString('base64')}`;
     const app = await createApp({ dataDir: path.join(dir, 'data') });
     server = app.listen(0);
     url = `http://localhost:${server.address().port}`;
@@ -226,7 +261,8 @@ describe('rendu réel avec FFmpeg', () => {
         videoId: v.id,
         edit: { trimStart: 0.5, trimEnd: 3, speed: 1.25, aspect: '9:16', posX: 30 },
         music: { id: m.id, volume: 0.5, loop: true, fadeOut: 1, speed: 0.8 },
-        texts: [{ text: 'Bonjour\nà tous', x: 50, y: 80, size: 8, box: true, start: 0, end: 2 }],
+        texts: [{ image: textPng, start: 0, end: 2 }],
+        filter: { preset: 'vintage', intensity: 0.8 },
         censors: [
           { x: 10, y: 10, w: 30, h: 30, start: 0.5, end: 2, mode: 'blur' },
           { x: 60, y: 10, w: 30, h: 30, start: 0, end: 3, mode: 'pixelate' },

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { downloadUrl, getJob, startRender } from '../api';
+import { cropRect, outputSize } from '../frame';
+import { ensureFonts, renderTextPng } from '../textRender';
 import type { Job, Media, Project } from '../types';
 
 function Hash({ label, value }: { label: string; value: string }) {
@@ -34,7 +36,14 @@ export function ExportPanel({ video, music, project }: { video: Media; music: Me
   const render = async () => {
     setError(null);
     try {
-      setJob(await startRender(video.id, music?.id ?? null, project));
+      // Textes rendus en images à la taille de la vidéo finale : identiques à l'aperçu
+      const crop = cropRect(video.width, video.height, project.edit.aspect);
+      const frame = outputSize(crop.w, crop.h, project.edit.aspect);
+      await ensureFonts(project.texts);
+      const images = project.texts
+        .filter((t) => t.text.trim())
+        .map((t) => ({ image: renderTextPng(t, frame.width, frame.height), start: t.start, end: t.end }));
+      setJob(await startRender(video.id, music?.id ?? null, project, images));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -44,6 +53,7 @@ export function ExportPanel({ video, music, project }: { video: Media; music: Me
   const summary = [
     ...(speed !== 1 ? [`vitesse ×${speed}`] : []),
     ...(trimStart > 0.01 || trimEnd < video.duration - 0.01 ? ['vidéo coupée'] : []),
+    ...(project.filter.preset !== 'none' ? [`filtre « ${project.filter.preset} »`] : []),
     `${project.texts.length} texte(s)`,
     project.saturation.enabled ? `saturation ${project.saturation.level}/10` : 'sans saturation',
     `${project.censors.length} zone(s)`,

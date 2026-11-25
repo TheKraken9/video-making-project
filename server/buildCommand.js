@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { BLUR_BG, cropRect, outputSize } from './frame.js';
 import { saturationLut } from './saturation.js';
+import { filterLut, filterOps } from '../shared/filters.js';
 
 const num = (n) => String(Math.round(n * 1000) / 1000);
 const even = (n) => Math.max(2, Math.floor(n / 2) * 2);
@@ -80,25 +81,6 @@ function censorFilters(region, index, input, video, lutFor) {
   };
 }
 
-function textFilter(text, textFile, fontFile, video) {
-  const fontSize = Math.max(8, Math.round((text.size / 100) * video.height));
-  const pad = Math.max(4, Math.round(fontSize * 0.3));
-  const opts = [
-    fontFile ? `fontfile=${quoteFilterValue(fontFile)}` : `font='Sans'`,
-    `textfile=${quoteFilterValue(textFile)}`,
-    'expansion=none',
-    `fontsize=${fontSize}`,
-    `fontcolor=0x${text.color.slice(1)}`,
-    `line_spacing=${Math.round(fontSize * 0.15)}`,
-    `x=W*${num(text.x / 100)}-text_w/2`,
-    `y=H*${num(text.y / 100)}-text_h/2`,
-  ];
-  if (text.outline) opts.push(`borderw=${Math.max(1, Math.round(fontSize / 14))}`, 'bordercolor=black');
-  if (text.box) opts.push('box=1', 'boxcolor=black@0.55', `boxborderw=${pad}`);
-  opts.push(enableFor(text));
-  return `drawtext=${opts.join(':')}`;
-}
-
 /**
  * @param {object} p
  * @param {object} p.project    projet validé (voir validate.js)
@@ -106,11 +88,10 @@ function textFilter(text, textFile, fontFile, video) {
  * @param {{path:string}|null} p.music
  * @param {string} p.outputPath
  * @param {string} p.tmpDir     dossier où écrire les fichiers texte
- * @param {string|null} p.fontFile
  * @param {string} p.fingerprintId identifiant unique inscrit dans les métadonnées
  * @returns {{args: string[], files: {path:string, content:string}[]}}
  */
-export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fontFile, fingerprintId }) {
+export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fingerprintId }) {
   const D = project.duration; // durée de la vidéo finale
   const { trimStart, trimEnd, speed, aspect, posX, posY, fit } = project.edit;
   const blurFit = aspect !== 'original' && fit === 'blur';
@@ -123,6 +104,13 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
   // ---------- Entrées ----------
   const args = ['-hide_banner', '-y', '-nostats', '-progress', 'pipe:1', '-i', video.path];
   if (music) args.push('-i', music.path);
+  // Une entrée image par texte (PNG transparent à la taille de la vidéo finale)
+  const textInputs = project.texts.map((text, i) => {
+    const file = path.join(tmpDir, `text-${i}.png`);
+    files.push({ path: file, content: text.image });
+    args.push('-i', file);
+    return (music ? 2 : 1) + i;
+  });
 
   // Une table de couleurs (.cube) par niveau de saturation utilisé
   const luts = new Map();
@@ -161,6 +149,14 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
     graph.push(`[0:v]${base.join(',')}[vcut]`);
   }
   let cur = '[vcut]';
+  // Filtre couleur (Éclatant, N&B, Vintage…), avant la saturation et la censure
+  const ops = filterOps(project.filter.preset, project.filter.intensity);
+  if (ops.length) {
+    const file = path.join(tmpDir, 'filter.cube');
+    files.push({ path: file, content: filterLut(ops) });
+    graph.push(`${cur}lut3d=file=${quoteFilterValue(file)}[vfilter]`);
+    cur = '[vfilter]';
+  }
   const sat = project.saturation;
   if (sat.enabled) {
     graph.push(`${cur}lut3d=file=${quoteFilterValue(lutFor(sat.level))}:${enableFor(sat)}[vsat]`);
@@ -172,14 +168,13 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
     cur = out;
   });
 
-  const videoChain = [];
+  // Textes en dernier : ils restent nets (ni saturés, ni floutés)
   project.texts.forEach((text, i) => {
-    const textFile = path.join(tmpDir, `text-${i}.txt`);
-    files.push({ path: textFile, content: text.text });
-    videoChain.push(textFilter(text, textFile, fontFile, frame));
+    graph.push(`[${textInputs[i]}:v]scale=${frame.width}:${frame.height},format=rgba[ti${i}]`);
+    graph.push(`${cur}[ti${i}]overlay=0:0:${enableFor(text)}[vt${i}]`);
+    cur = `[vt${i}]`;
   });
-  videoChain.push('scale=trunc(iw/2)*2:trunc(ih/2)*2', 'format=yuv420p');
-  graph.push(`${cur}${videoChain.join(',')}[vout]`);
+  graph.push(`${cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[vout]`);
 
   // ---------- Audio ----------
   const mix = [];

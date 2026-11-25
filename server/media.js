@@ -2,7 +2,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
 
 export const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 export const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe';
@@ -50,21 +50,6 @@ export async function probe(filePath) {
     hasVideo: Boolean(v),
     hasAudio: Boolean(a),
   };
-}
-
-const FONT_CANDIDATES = [
-  process.env.FONT_FILE,
-  '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-  '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
-  '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf',
-  '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
-  '/Library/Fonts/Arial Bold.ttf',
-  'C:/Windows/Fonts/arialbd.ttf',
-];
-
-/** Première police trouvée, sinon null (FFmpeg utilisera fontconfig). */
-export function findFont() {
-  return FONT_CANDIDATES.find((f) => f && existsSync(f)) ?? null;
 }
 
 export function sha256File(filePath) {

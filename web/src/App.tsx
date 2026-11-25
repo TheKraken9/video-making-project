@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mediaUrl, uploadMedia } from './api';
 import { ExportPanel } from './components/ExportPanel';
+import { FiltersPanel } from './components/FiltersPanel';
+import { cropRect, outputSize } from './frame';
 import { AudioPanel, CensorPanel, EditPanel, TextPanel } from './components/Panels';
 import { Preview, type Tool } from './components/Preview';
 import { Timeline } from './components/Timeline';
@@ -10,6 +12,7 @@ import { usePreviewAudio } from './usePreviewAudio';
 
 const emptyProject = (duration = 0): Project => ({
   edit: { trimStart: 0, trimEnd: duration, speed: 1, aspect: 'original', fit: 'crop', posX: 50, posY: 50 },
+  filter: { preset: 'none', intensity: 1 },
   texts: [],
   censors: [],
   bleeps: [],
@@ -19,10 +22,11 @@ const emptyProject = (duration = 0): Project => ({
   saturation: { enabled: false, level: 7, start: 0, end: duration },
 });
 
-type Tab = 'edit' | 'text' | 'censor' | 'audio' | 'export';
+type Tab = 'edit' | 'text' | 'filters' | 'censor' | 'audio' | 'export';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'edit', label: 'Montage' },
   { id: 'text', label: 'Textes' },
+  { id: 'filters', label: 'Filtres' },
   { id: 'censor', label: 'Censure' },
   { id: 'audio', label: 'Musique' },
   { id: 'export', label: 'Exporter' },
@@ -176,10 +180,42 @@ export function App() {
   const addText = (text = 'Mon texte') => {
     // taille par défaut plus petite sur une image étroite (vertical)
     const size = project.edit.aspect === 'original' && video!.width >= video!.height ? 7 : 4;
-    const item: TextItem = { id: uid(), text, x: 50, y: 85, size, color: '#ffffff', box: false, outline: true, ...defaultRange(Math.max(3, duration)) };
+    const item: TextItem = {
+      id: uid(),
+      text,
+      x: 50,
+      y: 80,
+      size,
+      font: 'classic',
+      bold: true,
+      italic: false,
+      align: 'center',
+      outline: true,
+      outlineColor: '#000000',
+      background: 'none',
+      backgroundColor: '#000000',
+      backgroundOpacity: 0.6,
+      shadow: false,
+      rotation: 0,
+      skew: 0,
+      opacity: 1,
+      color: '#ffffff',
+      ...defaultRange(Math.max(3, duration)),
+    };
     patch({ texts: [...project.texts, item] });
     setSelection({ kind: 'text', id: item.id });
   };
+
+  const duplicateText = (id: string) => {
+    const src = project.texts.find((t) => t.id === id);
+    if (!src) return;
+    const item = { ...src, id: uid(), x: Math.min(95, src.x + 4), y: Math.min(95, src.y + 4) };
+    patch({ texts: [...project.texts, item] });
+    setSelection({ kind: 'text', id: item.id });
+  };
+
+  // Taille de la vidéo finale (recadrage compris) : échelle des textes
+  const frame = video ? outputSize(cropRect(video.width, video.height, project.edit.aspect).w, cropRect(video.width, video.height, project.edit.aspect).h, project.edit.aspect) : { width: 1, height: 1 };
 
   const addCensor = (rect: { x: number; y: number; w: number; h: number }) => {
     const item: CensorItem = { id: uid(), ...rect, mode: 'saturate', intensity: 7, ...defaultRange(5) };
@@ -243,6 +279,8 @@ export function App() {
             onUpdateText={(id, p) => updateList('texts', id, p)}
             onUpdateCensor={(id, p) => updateList('censors', id, p)}
             onDrawCensor={addCensor}
+            onDeleteText={(id) => removeItem({ kind: 'text', id })}
+            onDuplicateText={duplicateText}
           />
           <Timeline
             project={project}
@@ -276,6 +314,7 @@ export function App() {
           )}
           {tab === 'text' && (
             <TextPanel
+              frame={frame}
               {...common}
               onAdd={addText}
               onUpdate={(id, p) => updateList('texts', id, p)}
@@ -295,6 +334,14 @@ export function App() {
               onDeleteBleep={(id) => removeItem({ kind: 'bleep', id })}
               onBeepVolume={(v) => patch({ beepVolume: v })}
               onSaturation={(s) => patch({ saturation: { ...project.saturation, ...s } })}
+            />
+          )}
+          {tab === 'filters' && (
+            <FiltersPanel
+              videoRef={videoRef}
+              filter={project.filter}
+              currentTime={currentTime}
+              onChange={(f) => patch({ filter: { ...project.filter, ...f } })}
             />
           )}
           {tab === 'audio' && <AudioPanel project={project} video={video} music={music} onMusic={setMusic} onChange={patch} />}

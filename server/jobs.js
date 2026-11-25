@@ -5,13 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildRenderArgs } from './buildCommand.js';
-import { FFMPEG, findFont, sha256File } from './media.js';
+import { FFMPEG, sha256File } from './media.js';
 
 export function createJobQueue({ outputDir, tmpRoot }) {
   const jobs = new Map();
   const queue = [];
   let running = false;
-  const fontFile = findFont();
 
   async function runJob(job) {
     job.status = 'running';
@@ -27,10 +26,9 @@ export function createJobQueue({ outputDir, tmpRoot }) {
         music: job.music,
         outputPath,
         tmpDir,
-        fontFile,
         fingerprintId,
       });
-      for (const f of files) await writeFile(f.path, f.content, 'utf8');
+      for (const f of files) await writeFile(f.path, f.content);
 
       await new Promise((resolve, reject) => {
         const child = spawn(FFMPEG, args);

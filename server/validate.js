@@ -1,8 +1,10 @@
 // Valide et normalise un projet reçu du client.
 
+import { FILTER_PRESETS } from '../shared/filters.js';
+
 export class ValidationError extends Error {}
 
-const LIMITS = { texts: 20, censors: 30, bleeps: 50, textLength: 500 };
+const LIMITS = { texts: 20, censors: 30, bleeps: 50 };
 
 function number(value, min, max, fallback) {
   const n = Number(value);
@@ -21,9 +23,17 @@ function timeRange(item, duration, label) {
   return { start, end };
 }
 
-/** FFmpeg (drawtext) ne sait pas dessiner les emojis : on les retire. */
-export function stripEmoji(s) {
-  return s.replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u200D\uFE0F]/gu, '').replace(/[ \t]+$/gm, '');
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAX_IMAGE = 15 * 1024 * 1024;
+
+/** Décode une image PNG envoyée en data URL et vérifie qu'il s'agit bien d'un PNG. */
+export function decodePng(value, label) {
+  const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(value ?? ''));
+  if (!m) throw new ValidationError(`${label} : image manquante ou invalide.`);
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length > MAX_IMAGE) throw new ValidationError(`${label} : image trop lourde.`);
+  if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIGNATURE)) throw new ValidationError(`${label} : ce n'est pas un PNG.`);
+  return buf;
 }
 
 function list(value, max, label) {
@@ -59,22 +69,17 @@ export function validateProject(input, sourceDuration, musicDuration = Infinity)
   };
   const duration = (trimEnd - trimStart) / edit.speed;
 
-  const texts = list(input.texts, LIMITS.texts, 'Textes').map((t, i) => {
-    const text = stripEmoji(String(t?.text ?? '')).replace(/\r\n?/g, '\n').trim();
-    if (!text) throw new ValidationError(`Texte ${i + 1} : le texte est vide.`);
-    if (text.length > LIMITS.textLength) throw new ValidationError(`Texte ${i + 1} : ${LIMITS.textLength} caractères maximum.`);
-    const color = /^#[0-9a-f]{6}$/i.test(t.color) ? t.color.toLowerCase() : '#ffffff';
-    return {
-      text,
-      x: number(t.x, 0, 100, 50),
-      y: number(t.y, 0, 100, 85),
-      size: number(t.size, 1, 40, 6),
-      color,
-      box: Boolean(t.box),
-      outline: t.outline !== false,
-      ...timeRange(t, duration, `Texte ${i + 1}`),
-    };
-  });
+  // Textes : images PNG transparentes rendues par le navigateur (aperçu = export)
+  const texts = list(input.texts, LIMITS.texts, 'Textes').map((t, i) => ({
+    image: decodePng(t?.image, `Texte ${i + 1}`),
+    ...timeRange(t ?? {}, duration, `Texte ${i + 1}`),
+  }));
+
+  const f = input.filter ?? {};
+  const filter = {
+    preset: FILTER_PRESETS.some((p) => p.id === f.preset) ? f.preset : 'none',
+    intensity: number(f.intensity, 0, 1, 1),
+  };
 
   const censors = list(input.censors, LIMITS.censors, 'Zones de censure').map((c, i) => ({
     x: number(c?.x, 0, 100, 0),
@@ -119,6 +124,7 @@ export function validateProject(input, sourceDuration, musicDuration = Infinity)
     texts,
     censors,
     bleeps,
+    filter,
     saturation,
     music,
     originalVolume: number(input.originalVolume, 0, 2, 1),

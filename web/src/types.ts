@@ -16,16 +16,39 @@ interface Timed {
   end: number;
 }
 
+export type TextBackground = 'none' | 'box' | 'pill';
+
 export interface TextItem extends Timed {
   text: string;
-  /** position du centre, en % de la largeur / hauteur */
+  /** position du centre, en % de la largeur / hauteur de la vidéo finale */
   x: number;
   y: number;
-  /** taille en % de la hauteur de la vidéo */
+  /** taille de la police en % de la hauteur de la vidéo */
   size: number;
+  font: string;
   color: string;
-  box: boolean;
+  bold: boolean;
+  italic: boolean;
+  align: 'left' | 'center' | 'right';
   outline: boolean;
+  outlineColor: string;
+  background: TextBackground;
+  backgroundColor: string;
+  /** opacité du fond, 0-1 */
+  backgroundOpacity: number;
+  shadow: boolean;
+  /** rotation en degrés (sens horaire) */
+  rotation: number;
+  /** inclinaison horizontale en degrés */
+  skew: number;
+  /** opacité du texte, 0-1 */
+  opacity: number;
+}
+
+export interface FilterSettings {
+  preset: string;
+  /** 0 = aucun effet, 1 = filtre complet */
+  intensity: number;
 }
 
 export type CensorMode = 'saturate' | 'blur' | 'pixelate' | 'black';
@@ -82,6 +105,7 @@ export interface EditSettings {
 
 export interface Project {
   edit: EditSettings;
+  filter: FilterSettings;
   texts: TextItem[];
   censors: CensorItem[];
   bleeps: BleepItem[];
