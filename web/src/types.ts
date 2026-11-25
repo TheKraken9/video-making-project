@@ -96,9 +96,16 @@ export interface SaturationSettings {
 /** Coupe (temps de la vidéo d'origine) et vitesse de lecture. */
 export type Aspect = 'original' | '9:16' | '1:1' | '4:5';
 
+/** Morceau gardé de la vidéo d'origine (temps source, en secondes). */
+export interface Segment {
+  id: string;
+  start: number;
+  end: number;
+}
+
 export interface EditSettings {
-  trimStart: number;
-  trimEnd: number;
+  /** morceaux gardés, dans l'ordre (coupes au milieu possibles) */
+  segments: Segment[];
   speed: number;
   /** format de sortie (recadrage) */
   aspect: Aspect;
@@ -130,4 +137,4 @@ export interface Job {
   output: { fingerprintId: string; sha256: string } | null;
 }
 
-export type Selection = { kind: 'text' | 'censor' | 'bleep'; id: string } | null;
+export type Selection = { kind: 'text' | 'censor' | 'bleep' | 'segment'; id: string } | null;

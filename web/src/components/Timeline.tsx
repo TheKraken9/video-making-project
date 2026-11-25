@@ -1,9 +1,10 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import type { Media, Project, Selection } from '../types';
 import { clamp, formatTime } from '../utils';
+import { outRanges, segmentIndexAt, toSrc } from '../segments';
 
 type ItemKind = 'text' | 'censor' | 'bleep';
-type ClipKind = ItemKind | 'music' | 'video';
+type ClipKind = ItemKind | 'music' | 'segment';
 type Mode = 'move' | 'start' | 'end';
 
 interface Clip {
@@ -40,8 +41,10 @@ interface Props {
   onSelect: (s: Selection) => void;
   onUpdateItem: (kind: ItemKind, id: string, range: { start: number; end: number }) => void;
   onUpdateMusic: (patch: { delay?: number; until?: number | null }) => void;
-  /** coupe de la vidéo : décalages (en secondes de la vidéo finale) du début et de la fin */
-  onTrimVideo: (deltaStart: number, deltaEnd: number) => void;
+  /** morceau de vidéo rogné : décalages (en secondes de la vidéo finale) de son début et de sa fin */
+  onTrimSegment: (id: string, deltaStart: number, deltaEnd: number) => void;
+  onSplit: () => void;
+  onDeleteSegment: (id: string) => void;
   onOpenTab: (tab: 'edit' | 'audio') => void;
 }
 
@@ -67,7 +70,7 @@ export function Timeline(props: Props) {
   const scrubbing = useRef(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   // coupe de la vidéo en cours : appliquée au relâchement (l'échelle de la timeline en dépend)
-  const [videoGhost, setVideoGhost] = useState<{ start: number; end: number } | null>(null);
+  const [videoGhost, setVideoGhost] = useState<{ id: string; start: number; end: number } | null>(null);
   const [snapAt, setSnapAt] = useState<number | null>(null);
 
   const timeAt = (clientX: number) => {
@@ -78,17 +81,24 @@ export function Timeline(props: Props) {
 
   // ---------- Pistes ----------
   const { edit } = project;
-  const videoClip: Clip = {
-    kind: 'video',
-    id: 'video',
-    start: 0,
-    end: D,
-    title: `🎞 ${video.name}${edit.speed !== 1 ? ` · ×${edit.speed}` : ''}`,
-    // on peut rogner jusqu'aux bords de la vidéo d'origine
-    min: -edit.trimStart / edit.speed,
-    max: D + (video.duration - edit.trimEnd) / edit.speed,
-    canMove: false,
-  };
+  // Morceaux de la vidéo ; chacun peut être rallongé jusqu'au morceau voisin (ou aux bords de la vidéo d'origine)
+  const ranges = outRanges(edit);
+  const videoClips: Clip[] = ranges.map((rg, i) => {
+    const prevEnd = i > 0 ? edit.segments[i - 1].end : 0;
+    const nextStart = i < ranges.length - 1 ? edit.segments[i + 1].start : video.duration;
+    return {
+      kind: 'segment',
+      id: rg.id,
+      start: rg.start,
+      end: rg.end,
+      title: `🎞 ${ranges.length > 1 ? `Morceau ${i + 1}` : video.name}${edit.speed !== 1 ? ` · ×${edit.speed}` : ''}`,
+      min: rg.start - (rg.seg.start - prevEnd) / edit.speed,
+      max: rg.end + (nextStart - rg.seg.end) / edit.speed,
+      canMove: false,
+    };
+  });
+  const canSplit = segmentIndexAt(edit, toSrc(edit, currentTime)) >= 0;
+  const selectedSegment = selection?.kind === 'segment' ? selection.id : null;
 
   let musicClip: Clip | null = null;
   if (music) {
@@ -115,7 +125,7 @@ export function Timeline(props: Props) {
   const bleeps = itemClips('bleep', project.bleeps, (i) => `${project.bleeps[i].mode === 'beep' ? 'Bip' : 'Silence'} ${i + 1}`);
 
   const tracks: { key: string; label: string; clips: { item: Clip; lane: number }[] }[] = [
-    { key: 'video', label: 'Vidéo', clips: [{ item: videoClip, lane: 0 }] },
+    { key: 'video', label: 'Vidéo', clips: videoClips.map((item) => ({ item, lane: 0 })) },
     { key: 'text', label: 'Textes', clips: lanes(texts) },
     ...(musicClip ? [{ key: 'music', label: 'Musique', clips: [{ item: musicClip, lane: 0 }] }] : []),
     { key: 'censor', label: 'Censure', clips: lanes(censors) },
@@ -144,7 +154,7 @@ export function Timeline(props: Props) {
     areaRef.current!.setPointerCapture(e.pointerId);
     const r = areaRef.current!.getBoundingClientRect();
     setDrag({ clip, mode, x0: e.clientX, spp: D / r.width, moved: false });
-    if (clip.kind !== 'video' && clip.kind !== 'music') props.onSelect({ kind: clip.kind, id: clip.id });
+    if (clip.kind !== 'music') props.onSelect({ kind: clip.kind, id: clip.id });
   };
 
   const onMove = (e: RPointerEvent) => {
@@ -153,7 +163,7 @@ export function Timeline(props: Props) {
     const { clip, mode, spp } = drag;
     const dt = (e.clientX - drag.x0) * spp;
     if (!drag.moved && Math.abs(e.clientX - drag.x0) > 2) setDrag({ ...drag, moved: true });
-    const targets = clip.kind === 'video' ? [] : snapTargets(clip);
+    const targets = clip.kind === 'segment' ? [currentTime] : snapTargets(clip);
     let start = clip.start;
     let end = clip.end;
     let snapped: number | null = null;
@@ -183,14 +193,14 @@ export function Timeline(props: Props) {
     }
     setSnapAt(snapped);
 
-    if (clip.kind === 'video') setVideoGhost({ start, end });
+    if (clip.kind === 'segment') setVideoGhost({ id: clip.id, start, end });
     else if (clip.kind === 'music') props.onUpdateMusic(mode === 'start' ? { delay: start } : mode === 'end' ? { until: end } : { delay: start, until: project.music.until == null ? null : end });
     else props.onUpdateItem(clip.kind, clip.id, { start, end });
   };
 
   const onUp = () => {
     scrubbing.current = false;
-    if (drag?.clip.kind === 'video' && videoGhost) props.onTrimVideo(videoGhost.start, videoGhost.end - D);
+    if (drag?.clip.kind === 'segment' && videoGhost) props.onTrimSegment(drag.clip.id, videoGhost.start - drag.clip.start, videoGhost.end - drag.clip.end);
     setDrag(null);
     setVideoGhost(null);
     setSnapAt(null);
@@ -207,7 +217,19 @@ export function Timeline(props: Props) {
         <span className="clock">
           {formatTime(currentTime)} <span className="muted">/ {formatTime(D)}</span>
         </span>
-        <span className="muted hint">Glisse un bloc pour le déplacer, ses bords pour le rallonger · Espace : lecture</span>
+        <button type="button" className="small" disabled={!canSplit} onClick={props.onSplit} title="Couper la vidéo à la tête de lecture (S)">
+          ✂ Couper
+        </button>
+        <button
+          type="button"
+          className="small danger"
+          disabled={!selectedSegment || edit.segments.length < 2}
+          onClick={() => selectedSegment && props.onDeleteSegment(selectedSegment)}
+          title="Supprimer le morceau sélectionné (Suppr)"
+        >
+          🗑 Morceau
+        </button>
+        <span className="muted hint">Glisse un bloc pour le déplacer, ses bords pour le rallonger · S : couper · Espace : lecture</span>
       </div>
 
       <div className="tracks-scroll">
@@ -247,7 +269,7 @@ export function Timeline(props: Props) {
               return (
                 <div key={t.key} className={`track track-${t.key}`} style={{ height: n * 28 + 4 }}>
                   {t.clips.map(({ item: c, lane }) => {
-                    const ghost = c.kind === 'video' && videoGhost ? videoGhost : null;
+                    const ghost = c.kind === 'segment' && videoGhost?.id === c.id ? videoGhost : null;
                     const s = ghost ? ghost.start : c.start;
                     const en = ghost ? ghost.end : c.end;
                     const left = clamp(s, 0, D);
@@ -257,8 +279,8 @@ export function Timeline(props: Props) {
                         className={`clip ${isSelected(c) ? 'selected' : ''} ${drag?.clip.id === c.id ? 'dragging' : ''}`}
                         style={{ left: pct(left), width: pct(clamp(en, 0, D) - left), top: lane * 28 + 3 }}
                         title={`${c.title} (${formatTime(c.start)} → ${formatTime(c.end)})`}
-                        onPointerDown={(e) => c.canMove && beginDrag(e, c, 'move')}
-                        onDoubleClick={() => (c.kind === 'video' ? props.onOpenTab('edit') : c.kind === 'music' ? props.onOpenTab('audio') : props.onSeek(c.start))}
+                        onPointerDown={(e) => (c.canMove ? beginDrag(e, c, 'move') : c.kind === 'segment' && props.onSelect({ kind: 'segment', id: c.id }))}
+                        onDoubleClick={() => (c.kind === 'segment' ? props.onOpenTab('edit') : c.kind === 'music' ? props.onOpenTab('audio') : props.onSeek(c.start))}
                       >
                         <span className="clip-handle left" onPointerDown={(e) => beginDrag(e, c, 'start')} />
                         <span className="clip-title">{c.title}</span>

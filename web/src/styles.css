@@ -1156,3 +1156,26 @@ select {
     max-height: none;
   }
 }
+
+/* ---------- Morceaux de vidéo ---------- */
+.track-video .clip {
+  border-right: 2px solid var(--bg);
+}
+.track-video .clip.selected {
+  border-color: #fff;
+}
+.segment-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  font-size: 12px;
+}
+.segment-list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.transport .small {
+  padding: 5px 10px;
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { Project } from './types';
 import { isActive } from './utils';
+import { toOut } from './segments';
 
 /**
  * Aperçu audio dans le navigateur : musique synchronisée sur la vidéo,
@@ -44,7 +45,7 @@ export function usePreviewAudio(
       const edit = projectRef.current.edit;
       if (!audio.duration) return;
       // temps dans la vidéo finale -> position dans l'extrait de musique
-      const tOut = Math.max(0, (video.currentTime - edit.trimStart) / edit.speed);
+      const tOut = Math.max(0, toOut(edit, video.currentTime));
       // en dehors de sa place sur la timeline : musique coupée
       if (tOut < delay || (until != null && tOut >= until)) {
         audio.pause();

@@ -78,7 +78,10 @@ export function EditPanel(props: {
   onChange: (patch: Partial<EditSettings>) => void;
 }) {
   const { video, edit, sourceDuration, sourceNow, duration, onChange } = props;
-  const trimmed = edit.trimStart > 0.01 || edit.trimEnd < sourceDuration - 0.01;
+  const segs = edit.segments;
+  const first = segs[0];
+  const last = segs[segs.length - 1];
+  const trimmed = segs.length > 1 || first.start > 0.01 || last.end < sourceDuration - 0.01;
   const blurFit = edit.aspect !== 'original' && edit.fit === 'blur';
   const axis = blurFit ? null : cropAxis(video.width, video.height, edit.aspect);
   const out = outputSize(video.width, video.height, edit.aspect);
@@ -123,16 +126,42 @@ export function EditPanel(props: {
       <p className="hint">Le son garde sa hauteur normale, il est seulement accéléré ou ralenti.</p>
 
       <h3>Couper la vidéo</h3>
-      <p className="hint">Garde seulement la partie entre le début et la fin. Utilise « ⏱ ici » pendant la lecture pour couper pile au bon moment.</p>
+      <p className="hint">
+        Dans la timeline : <b>✂ Couper</b> (ou touche <b>S</b>) découpe la vidéo à la tête de lecture. Clique sur un morceau puis
+        🗑 (ou Suppr) pour l'enlever : la suite se recolle. Tire les bords d'un morceau pour l'allonger ou le raccourcir.
+      </p>
+      <span className="field-label">Début et fin de la vidéo (temps d'origine)</span>
       <TimeRange
-        start={edit.trimStart}
-        end={edit.trimEnd}
+        start={first.start}
+        end={last.end}
         duration={sourceDuration}
         now={sourceNow}
-        onChange={(r) => onChange({ trimStart: r.start, trimEnd: Math.max(r.end, r.start + 0.2) })}
+        onChange={(r) => {
+          const start = Math.min(r.start, first.end - 0.1);
+          const end = Math.max(r.end, last.start + 0.1);
+          onChange({
+            segments: segs.map((x, i) => ({
+              ...x,
+              ...(i === 0 ? { start } : {}),
+              ...(i === segs.length - 1 ? { end } : {}),
+            })),
+          });
+        }}
       />
+      {segs.length > 1 && (
+        <ul className="segment-list">
+          {segs.map((x, i) => (
+            <li key={x.id}>
+              <span>Morceau {i + 1}</span>
+              <span className="muted">
+                {formatTime(x.start)} → {formatTime(x.end)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {trimmed && (
-        <button type="button" className="ghost small" onClick={() => onChange({ trimStart: 0, trimEnd: sourceDuration })}>
+        <button type="button" className="ghost small" onClick={() => onChange({ segments: [{ id: first.id, start: 0, end: sourceDuration }] })}>
           ↺ Garder toute la vidéo
         </button>
       )}

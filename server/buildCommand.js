@@ -93,7 +93,8 @@ function censorFilters(region, index, input, video, lutFor) {
  */
 export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fingerprintId }) {
   const D = project.duration; // durée de la vidéo finale
-  const { trimStart, trimEnd, speed, aspect, posX, posY, fit } = project.edit;
+  const { speed, aspect, posX, posY, fit } = project.edit;
+  const segments = project.edit.segments ?? [{ start: project.edit.trimStart, end: project.edit.trimEnd }];
   const blurFit = aspect !== 'original' && fit === 'blur';
   // Image finale (après recadrage ou fond flouté) : toutes les positions en % s'y rapportent
   const crop = cropRect(video.width, video.height, aspect, posX, posY);
@@ -124,8 +125,25 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
     return luts.get(key);
   };
 
-  // ---------- Vidéo : coupe + vitesse, puis saturation, zones et textes (le texte reste net) ----------
-  const base = [`trim=start=${num(trimStart)}:end=${num(trimEnd)}`, `setpts=(PTS-STARTPTS)/${num(speed)}`];
+  /**
+   * Morceaux gardés, recollés : renvoie l'étiquette d'entrée et les premiers filtres de la chaîne.
+   * Un seul morceau : simple trim (pas de concat).
+   */
+  const joined = (kind) => {
+    const [trim, pts, split] = kind === 'v' ? ['trim', 'setpts', 'split'] : ['atrim', 'asetpts', 'asplit'];
+    if (segments.length === 1) {
+      return { input: `[0:${kind}]`, head: [`${trim}=start=${num(segments[0].start)}:end=${num(segments[0].end)}`] };
+    }
+    const n = segments.length;
+    graph.push(`[0:${kind}]${split}=${n}${segments.map((_, i) => `[${kind}s${i}]`).join('')}`);
+    segments.forEach((s, i) => graph.push(`[${kind}s${i}]${trim}=start=${num(s.start)}:end=${num(s.end)},${pts}=PTS-STARTPTS[${kind}p${i}]`));
+    graph.push(`${segments.map((_, i) => `[${kind}p${i}]`).join('')}concat=n=${n}:v=${kind === 'v' ? 1 : 0}:a=${kind === 'a' ? 1 : 0}[${kind}join]`);
+    return { input: `[${kind}join]`, head: [] };
+  };
+
+  // ---------- Vidéo : morceaux + vitesse, puis saturation, zones et textes (le texte reste net) ----------
+  const vj = joined('v');
+  const base = [...vj.head, `setpts=(PTS-STARTPTS)/${num(speed)}`];
   if (video.fps && video.fps * speed > 60) base.push('fps=60'); // évite les cadences absurdes en accéléré
   if (aspect !== 'original' && !blurFit) {
     base.push(`crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`, `scale=${frame.width}:${frame.height}:flags=lanczos`, 'setsar=1');
@@ -138,7 +156,7 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
     const r = BLUR_BG.radius;
     const d = num(BLUR_BG.dim);
     graph.push(
-      `[0:v]${base.join(',')},split=2[vbg0][vfg0]`,
+      `${vj.input}${base.join(',')},split=2[vbg0][vfg0]`,
       `[vbg0]scale=${sw}:${sh}:force_original_aspect_ratio=increase,crop=${sw}:${sh},` +
         `boxblur=luma_radius=${r}:luma_power=3:chroma_radius=${Math.min(r, Math.floor(Math.min(sw, sh) / 4) - 1)}:chroma_power=3,` +
         `scale=${W}:${H}:flags=bilinear,colorchannelmixer=rr=${d}:gg=${d}:bb=${d},setsar=1[vbg]`,
@@ -146,7 +164,7 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
       `[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vcut]`,
     );
   } else {
-    graph.push(`[0:v]${base.join(',')}[vcut]`);
+    graph.push(`${vj.input}${base.join(',')}[vcut]`);
   }
   let cur = '[vcut]';
   // Filtre + réglages de couleur (une seule table), puis netteté et flou
@@ -204,8 +222,9 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
     const vol = project.bleeps.length
       ? `volume='if(${rangesExpr(project.bleeps)},0,${ov})':eval=frame`
       : `volume=${ov}`;
-    const cut = [`atrim=start=${num(trimStart)}:end=${num(trimEnd)}`, 'asetpts=PTS-STARTPTS', ...atempoChain(speed)];
-    graph.push(`[0:a]${[...cut, vol].join(',')}[aorig]`);
+    const aj = joined('a');
+    const cut = [...aj.head, 'asetpts=PTS-STARTPTS', ...atempoChain(speed)];
+    graph.push(`${aj.input}${[...cut, vol].join(',')}[aorig]`);
     mix.push('[aorig]');
   }
 

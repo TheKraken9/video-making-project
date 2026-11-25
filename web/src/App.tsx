@@ -4,6 +4,7 @@ import { ExportPanel } from './components/ExportPanel';
 import { FiltersPanel } from './components/FiltersPanel';
 import { cropRect, outputSize } from './frame';
 import { emptyAdjust } from '../../shared/filters.js';
+import { outDuration, playbackTarget, segmentId, segmentIndexAt, toOut as segToOut, toSrc as segToSrc } from './segments';
 import { AudioPanel, CensorPanel, EditPanel, TextPanel } from './components/Panels';
 import { Preview, type Tool } from './components/Preview';
 import { Timeline } from './components/Timeline';
@@ -12,7 +13,7 @@ import { clamp, uid } from './utils';
 import { usePreviewAudio } from './usePreviewAudio';
 
 const emptyProject = (duration = 0): Project => ({
-  edit: { trimStart: 0, trimEnd: duration, speed: 1, aspect: 'original', fit: 'crop', posX: 50, posY: 50 },
+  edit: { segments: [{ id: segmentId(), start: 0, end: duration }], speed: 1, aspect: 'original', fit: 'crop', posX: 50, posY: 50 },
   filter: { preset: 'none', intensity: 1, adjust: emptyAdjust() },
   texts: [],
   censors: [],
@@ -45,12 +46,12 @@ export function App() {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   // Durée de la vidéo finale (après coupe et vitesse) : c'est l'échelle de la timeline
-  const { trimStart, trimEnd, speed } = project.edit;
-  const duration = video ? (trimEnd - trimStart) / speed : 0;
+  const { speed } = project.edit;
+  const duration = video ? outDuration(project.edit) : 0;
   const editRef = useRef(project.edit);
   editRef.current = project.edit;
-  const toOut = (src: number) => (src - editRef.current.trimStart) / editRef.current.speed;
-  const toSrc = (out: number) => editRef.current.trimStart + out * editRef.current.speed;
+  const toOut = (src: number) => segToOut(editRef.current, src);
+  const toSrc = (out: number) => segToSrc(editRef.current, out);
 
   usePreviewAudio(videoRef, music ? mediaUrl(music.id) : null, project, currentTime, duration, video?.id ?? null);
 
@@ -59,22 +60,24 @@ export function App() {
     const v = videoRef.current;
     if (!v) return;
     let raf = 0;
-    const outNow = () => {
-      const e = editRef.current;
-      return clamp(toOut(v.currentTime), 0, (e.trimEnd - e.trimStart) / e.speed);
-    };
+    const outNow = () => clamp(toOut(v.currentTime), 0, outDuration(editRef.current));
     const tick = () => {
-      // arrêt à la fin de la partie conservée
-      if (v.currentTime >= editRef.current.trimEnd) {
+      // parties supprimées sautées ; arrêt à la fin du dernier morceau
+      const target = playbackTarget(editRef.current, v.currentTime);
+      if (target === null) {
+        const segs = editRef.current.segments;
         v.pause();
-        v.currentTime = editRef.current.trimEnd;
+        v.currentTime = segs[segs.length - 1].end;
+      } else if (target !== v.currentTime) {
+        v.currentTime = target;
       }
       setCurrentTime(outNow());
       if (!v.paused) raf = requestAnimationFrame(tick);
     };
     const onPlay = () => {
       const e = editRef.current;
-      if (v.currentTime >= e.trimEnd - 0.05 || v.currentTime < e.trimStart) v.currentTime = e.trimStart;
+      const segs = e.segments;
+      if (v.currentTime >= segs[segs.length - 1].end - 0.05 || v.currentTime < segs[0].start) v.currentTime = segs[0].start;
       v.playbackRate = e.speed;
       setPlaying(true);
       tick();
@@ -111,22 +114,24 @@ export function App() {
     if (videoRef.current) videoRef.current.playbackRate = speed;
   }, [speed, video]);
 
-  // Modifier la coupe / la vitesse : les éléments sont recalés sur la nouvelle durée
-  /** shift : décalage (s) appliqué aux éléments, pour qu'ils restent calés sur le contenu quand on coupe le début */
-  const setEdit = (change: Partial<EditSettings>, shift = 0) => {
+  /**
+   * Modifier le montage (morceaux, vitesse…). Chaque élément est recalé sur le même instant
+   * du contenu : un texte reste sur la même image, même si on coupe ou supprime avant lui.
+   */
+  const setEdit = (change: Partial<EditSettings>) => {
     setProject((cur) => {
       const next = { ...cur.edit, ...change };
-      const oldD = (cur.edit.trimEnd - cur.edit.trimStart) / cur.edit.speed;
-      const D = (next.trimEnd - next.trimStart) / next.speed;
+      const oldD = outDuration(cur.edit);
+      const D = outDuration(next);
+      const remap = (t: number) => clamp(segToOut(next, segToSrc(cur.edit, t)), 0, D);
       const fit = <T extends { start: number; end: number }>(it: T): T => {
-        const s0 = Math.max(0, it.start + shift);
-        const e0 = it.end >= oldD - 0.01 ? D : it.end + shift; // « jusqu'à la fin » suit la nouvelle fin
-        const end = clamp(e0, Math.min(D, 0.1), D);
-        return { ...it, end, start: Math.min(s0, Math.max(0, end - 0.1)) };
+        const end = it.end >= oldD - 0.01 ? D : remap(it.end); // « jusqu'à la fin » suit la nouvelle fin
+        const start = remap(it.start);
+        return { ...it, start: Math.min(start, Math.max(0, end - 0.1)), end: Math.max(end, Math.min(D, start + 0.1)) };
       };
       const m = cur.music;
-      const delay = clamp(m.delay + shift, 0, Math.max(0, D - 0.1));
-      const until = m.until == null || m.until >= oldD - 0.01 ? null : clamp(m.until + shift, delay + 0.1, D);
+      const delay = Math.min(remap(m.delay), Math.max(0, D - 0.1));
+      const until = m.until == null || m.until >= oldD - 0.01 ? null : Math.max(remap(m.until), delay + 0.1);
       return {
         ...cur,
         edit: next,
@@ -138,9 +143,28 @@ export function App() {
       };
     });
     const v = videoRef.current;
-    if (v && (v.currentTime < (change.trimStart ?? trimStart) || v.currentTime > (change.trimEnd ?? trimEnd))) {
-      v.currentTime = change.trimStart ?? trimStart;
+    if (v && change.segments) {
+      const t = playbackTarget({ ...project.edit, ...change }, v.currentTime);
+      v.currentTime = t ?? change.segments[change.segments.length - 1].end;
     }
+  };
+
+  /** ✂ Coupe la vidéo à la tête de lecture : le morceau courant devient deux morceaux. */
+  const splitAtPlayhead = () => {
+    const src = toSrc(currentTime);
+    const i = segmentIndexAt(project.edit, src);
+    if (i < 0) return;
+    const seg = project.edit.segments[i];
+    const segments = [...project.edit.segments];
+    segments.splice(i, 1, { ...seg, end: src }, { id: segmentId(), start: src, end: seg.end });
+    setEdit({ segments });
+  };
+
+  /** Supprime un morceau : la suite se recolle (les éléments suivent le contenu). */
+  const deleteSegment = (id: string) => {
+    if (project.edit.segments.length < 2) return;
+    setEdit({ segments: project.edit.segments.filter((s) => s.id !== id) });
+    setSelection(null);
   };
 
   const togglePlay = useCallback(() => {
@@ -158,6 +182,8 @@ export function App() {
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
+      } else if (e.key === 's' || e.key === 'S') {
+        splitAtPlayhead();
       } else if (e.key === 'ArrowLeft') seek(currentTime - (e.shiftKey ? 0.1 : 1));
       else if (e.key === 'ArrowRight') seek(currentTime + (e.shiftKey ? 0.1 : 1));
       else if (e.key === 'Escape') {
@@ -175,6 +201,7 @@ export function App() {
     setProject((cur) => ({ ...cur, [key]: cur[key].map((it) => (it.id === id ? { ...it, ...change } : it)) }));
   const listKey = { text: 'texts', censor: 'censors', bleep: 'bleeps' } as const;
   function removeItem(s: NonNullable<Selection>) {
+    if (s.kind === 'segment') return deleteSegment(s.id);
     const key = listKey[s.kind];
     setProject((cur) => ({ ...cur, [key]: (cur[key] as { id: string }[]).filter((it) => it.id !== s.id) }));
     setSelection(null);
@@ -247,7 +274,7 @@ export function App() {
 
   const select = (s: Selection) => {
     setSelection(s);
-    if (s) setTab(s.kind === 'text' ? 'text' : 'censor');
+    if (s) setTab(s.kind === 'text' ? 'text' : s.kind === 'segment' ? 'edit' : 'censor');
   };
 
   if (!video) return <Welcome onVideo={(m) => (setVideo(m), setProject(emptyProject(m.duration)), setMusic(null))} />;
@@ -303,12 +330,19 @@ export function App() {
             music={music}
             onUpdateItem={(kind, id, range) => updateList(listKey[kind], id, range)}
             onUpdateMusic={(p) => patch({ music: { ...project.music, ...p } })}
-            onTrimVideo={(dStart, dEnd) => {
+            onTrimSegment={(id, dStart, dEnd) => {
               // décalages en secondes de la vidéo finale -> secondes de la vidéo d'origine
-              const ts = clamp(trimStart + dStart * speed, 0, trimEnd - 0.2);
-              const te = clamp(trimEnd + dEnd * speed, ts + 0.2, video.duration);
-              setEdit({ trimStart: ts, trimEnd: te }, -(ts - trimStart) / speed);
+              const segs = project.edit.segments;
+              const i = segs.findIndex((x) => x.id === id);
+              if (i < 0) return;
+              const prevEnd = i > 0 ? segs[i - 1].end : 0;
+              const nextStart = i < segs.length - 1 ? segs[i + 1].start : video.duration;
+              const start = clamp(segs[i].start + dStart * speed, prevEnd, segs[i].end - 0.1);
+              const end = clamp(segs[i].end + dEnd * speed, start + 0.1, nextStart);
+              setEdit({ segments: segs.map((x, k) => (k === i ? { ...x, start, end } : x)) });
             }}
+            onSplit={splitAtPlayhead}
+            onDeleteSegment={deleteSegment}
             onOpenTab={setTab}
           />
         </section>

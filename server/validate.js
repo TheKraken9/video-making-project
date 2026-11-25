@@ -55,19 +55,36 @@ export function validateProject(input, sourceDuration, musicDuration = Infinity)
 
   // ---------- Montage : coupe + vitesse ----------
   const e = input.edit ?? {};
-  const trimStart = number(e.trimStart, 0, sourceDuration, 0);
-  const trimEnd = number(e.trimEnd, 0, sourceDuration, sourceDuration);
-  if (trimEnd - trimStart < 0.2) throw new ValidationError('Coupe : il faut garder au moins 0,2 s de vidéo.');
+  // Morceaux gardés de la vidéo d'origine (coupes au milieu possibles), dans l'ordre
+  const rawSegments = Array.isArray(e.segments) && e.segments.length
+    ? e.segments
+    : [{ start: e.trimStart, end: e.trimEnd }];
+  if (rawSegments.length > 50) throw new ValidationError('Montage : 50 morceaux maximum.');
+  const segments = rawSegments
+    .map((s) => ({ start: number(s?.start, 0, sourceDuration, 0), end: number(s?.end, 0, sourceDuration, sourceDuration) }))
+    .filter((s) => s.end - s.start >= 0.05)
+    .sort((a, b) => a.start - b.start)
+    .reduce((acc, s) => {
+      const last = acc[acc.length - 1];
+      if (last && s.start <= last.end) last.end = Math.max(last.end, s.end); // morceaux qui se chevauchent : fusionnés
+      else acc.push({ ...s });
+      return acc;
+    }, []);
+  const kept = segments.reduce((t, s) => t + s.end - s.start, 0);
+  if (kept < 0.2) throw new ValidationError('Coupe : il faut garder au moins 0,2 s de vidéo.');
+  const trimStart = segments[0].start;
+  const trimEnd = segments[segments.length - 1].end;
   const edit = {
     trimStart,
     trimEnd,
+    segments,
     speed: number(e.speed, 0.25, 4, 1),
     aspect: oneOf(e.aspect, ['original', '9:16', '1:1', '4:5'], 'original'),
     fit: oneOf(e.fit, ['crop', 'blur'], 'crop'),
     posX: number(e.posX, 0, 100, 50),
     posY: number(e.posY, 0, 100, 50),
   };
-  const duration = (trimEnd - trimStart) / edit.speed;
+  const duration = kept / edit.speed;
 
   // Textes : images PNG transparentes rendues par le navigateur (aperçu = export)
   const texts = list(input.texts, LIMITS.texts, 'Textes').map((t, i) => ({

@@ -225,6 +225,16 @@ describe('buildRenderArgs', () => {
     assert.deepEqual(atempoChain(3), ['atempo=3']);
   });
 
+  test('coupes au milieu : morceaux recollés (image et son)', () => {
+    const p = validateProject({ edit: { segments: [{ start: 6, end: 9 }, { start: 0, end: 2 }, { start: 1.5, end: 3 }], speed: 2 } }, 10);
+    assert.deepEqual(p.edit.segments, [{ start: 0, end: 3 }, { start: 6, end: 9 }], 'triés et fusionnés');
+    assert.equal(p.duration, 3);
+    const f = filterOf(build(p).args);
+    assert.match(f, /\[0:v\]split=2\[vs0\]\[vs1\];\[vs0\]trim=start=0:end=3,setpts=PTS-STARTPTS\[vp0\];\[vs1\]trim=start=6:end=9,setpts=PTS-STARTPTS\[vp1\];\[vp0\]\[vp1\]concat=n=2:v=1:a=0\[vjoin\]/);
+    assert.match(f, /\[vjoin\]setpts=\(PTS-STARTPTS\)\/2\[vcut\]/);
+    assert.match(f, /\[ap0\]\[ap1\]concat=n=2:v=0:a=1\[ajoin\];\[ajoin\]asetpts=PTS-STARTPTS,atempo=2,volume=1\[aorig\]/);
+  });
+
   test('coupe trop courte refusée', () => {
     assert.throws(() => validateProject({ edit: { trimStart: 5, trimEnd: 5.1 } }, 10), ValidationError);
   });
@@ -332,7 +342,7 @@ describe('rendu réel avec FFmpeg', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         videoId: v.id,
-        edit: { aspect: '9:16', fit: 'blur' },
+        edit: { aspect: '9:16', fit: 'blur', segments: [{ start: 0, end: 1 }, { start: 2, end: 3 }] },
         censors: [{ x: 0, y: 0, w: 100, h: 20, start: 0, end: 3, mode: 'blur' }],
       }),
     });
@@ -347,6 +357,7 @@ describe('rendu réel avec FFmpeg', () => {
     writeFileSync(out, Buffer.from(await (await fetch(`${url}/api/jobs/${job.id}/download`)).arrayBuffer()));
     const info = await probe(out);
     assert.deepEqual([info.width, info.height], [1080, 1920]);
+    assert.ok(Math.abs(info.duration - 2) < 0.15, `deux morceaux d'1 s recollés : ${info.duration}`);
   });
 
   test('refuse un projet invalide', async () => {

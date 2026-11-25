@@ -49,10 +49,12 @@ export function ExportPanel({ video, music, project }: { video: Media; music: Me
     }
   };
 
-  const { trimStart, trimEnd, speed } = project.edit;
+  const { segments, speed } = project.edit;
+  const trimStart = segments[0].start;
+  const trimEnd = segments[segments.length - 1].end;
   const summary = [
     ...(speed !== 1 ? [`vitesse ×${speed}`] : []),
-    ...(trimStart > 0.01 || trimEnd < video.duration - 0.01 ? ['vidéo coupée'] : []),
+    ...(segments.length > 1 ? [`${segments.length} morceaux`] : trimStart > 0.01 || trimEnd < video.duration - 0.01 ? ['vidéo coupée'] : []),
     ...(project.filter.preset !== 'none' ? [`filtre « ${project.filter.preset} »`] : []),
     `${project.texts.length} texte(s)`,
     project.saturation.enabled ? `saturation ${project.saturation.level}/10` : 'sans saturation',
