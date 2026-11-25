@@ -78,12 +78,23 @@ export function EditPanel(props: {
 }) {
   const { video, edit, sourceDuration, sourceNow, duration, onChange } = props;
   const trimmed = edit.trimStart > 0.01 || edit.trimEnd < sourceDuration - 0.01;
-  const axis = cropAxis(video.width, video.height, edit.aspect);
+  const blurFit = edit.aspect !== 'original' && edit.fit === 'blur';
+  const axis = blurFit ? null : cropAxis(video.width, video.height, edit.aspect);
   const out = outputSize(video.width, video.height, edit.aspect);
   return (
     <div className="panel">
       <h3>Format</h3>
       <Segmented value={edit.aspect} options={ASPECT_OPTIONS} onChange={(aspect) => onChange({ aspect })} />
+      {edit.aspect !== 'original' && (
+        <Segmented
+          value={edit.fit}
+          options={[
+            { value: 'crop', label: '✂ Recadrer' },
+            { value: 'blur', label: '▣ Fond flouté' },
+          ]}
+          onChange={(f) => onChange({ fit: f })}
+        />
+      )}
       {axis && (
         <>
           <Slider
@@ -102,7 +113,8 @@ export function EditPanel(props: {
       )}
       <p className="hint">
         Export en {out.width}×{out.height}.{' '}
-        {edit.aspect !== 'original' && 'Les textes et les zones se placent sur l\'image recadrée.'}
+        {blurFit && 'Toute la vidéo reste visible, centrée sur un fond flouté. '}
+        {edit.aspect !== 'original' && 'Les textes et les zones se placent sur l\'image finale.'}
       </p>
 
       <h3>Vitesse de la vidéo</h3>

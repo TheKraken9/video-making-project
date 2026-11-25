@@ -2,7 +2,7 @@
 
 Petite application web pour retoucher une vidéo :
 
-- **Format / recadrage** : 9:16 vertical (export 1080×1920), 1:1 (1080×1080) ou 4:5 (1080×1350). Le cadre se déplace à gauche/droite (ou haut/bas), et l'aperçu montre exactement l'image exportée. Les textes et les zones se placent sur l'image recadrée, et l'aperçu signale un texte qui dépasse.
+- **Format / recadrage** : 9:16 vertical (export 1080×1920), 1:1 (1080×1080) ou 4:5 (1080×1350). Deux modes : **Recadrer** (le cadre se déplace à gauche/droite ou haut/bas) ou **Fond flouté** (toute la vidéo reste visible, centrée sur un fond fait d'elle-même, agrandie, floutée et assombrie). L'aperçu montre exactement l'image exportée. Les textes et les zones se placent sur l'image recadrée, et l'aperçu signale un texte qui dépasse.
 - **Montage** : vitesse de la vidéo (×0,25 à ×4, le son garde sa hauteur) et coupe du début et de la fin. Tous les éléments (textes, zones, bips, saturation) se placent sur la timeline de la vidéo finale.
 - **Musique de fond** : volume, vitesse (×0,25 à ×4), extrait coupé (début et fin dans le morceau), répétition de l'extrait, fondu de fin, mixée avec le son d'origine (réglable).
 - **Textes** incrustés : placement à la souris, taille, couleur, contour, fond sombre, plage de temps.

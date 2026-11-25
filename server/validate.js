@@ -53,6 +53,7 @@ export function validateProject(input, sourceDuration, musicDuration = Infinity)
     trimEnd,
     speed: number(e.speed, 0.25, 4, 1),
     aspect: oneOf(e.aspect, ['original', '9:16', '1:1', '4:5'], 'original'),
+    fit: oneOf(e.fit, ['crop', 'blur'], 'crop'),
     posX: number(e.posX, 0, 100, 50),
     posY: number(e.posY, 0, 100, 50),
   };

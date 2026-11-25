@@ -9,6 +9,12 @@ export const ASPECTS = {
   '4:5': { ratio: 4 / 5, width: 1080, height: 1350 },
 };
 
+/**
+ * Fond flouté : la vidéo est réduite (÷ downscale), floutée (boxblur x3), agrandie, assombrie.
+ * sigma = force équivalente du flou en pixels de la vidéo exportée (pour l'aperçu CSS).
+ */
+export const BLUR_BG = { downscale: 8, radius: 6, dim: 0.8, sigma: 52 };
+
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 
 /**

@@ -78,7 +78,8 @@ export function Preview(props: Props) {
   const baseFilter = sat.enabled && isActive(sat, currentTime) ? saturationFilter(sat.level) : '';
 
   // Largeur maximale pour que la vidéo tienne dans la hauteur disponible
-  const { aspect, posX, posY } = project.edit;
+  const { aspect, posX, posY, fit } = project.edit;
+  const blurFit = aspect !== 'original' && fit === 'blur';
   const crop = cropRect(video.width, video.height, aspect, posX, posY);
   const out = outputSize(crop.w, crop.h, aspect);
   const ratio = out.width / out.height || 16 / 9;
@@ -106,12 +107,13 @@ export function Preview(props: Props) {
       <div className="preview" style={{ aspectRatio: String(ratio), width: `min(100%, calc(62vh * ${ratio}))` }}>
         <video ref={videoRef} src={src} playsInline preload="auto" crossOrigin="anonymous" style={{
             filter: baseFilter || undefined,
-            // recadrage : même zone que le crop FFmpeg
+            // recadrage : même zone que le crop FFmpeg ; fond flouté : l'image est composée dans le canvas
             objectFit: aspect === 'original' ? 'contain' : 'cover',
             objectPosition: `${posX}% ${posY}%`,
+            opacity: blurFit ? 0 : 1,
           }}
         />
-        <CensorCanvas videoRef={videoRef} crop={crop} outScale={out.width / crop.w} censors={project.censors} currentTime={currentTime} baseFilter={baseFilter} />
+        <CensorCanvas videoRef={videoRef} crop={blurFit ? null : crop} out={out} censors={project.censors} currentTime={currentTime} baseFilter={baseFilter} />
         <div
           ref={overlayRef}
           className={`overlay tool-${tool}`}

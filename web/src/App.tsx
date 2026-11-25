@@ -9,7 +9,7 @@ import { clamp, uid } from './utils';
 import { usePreviewAudio } from './usePreviewAudio';
 
 const emptyProject = (duration = 0): Project => ({
-  edit: { trimStart: 0, trimEnd: duration, speed: 1, aspect: 'original', posX: 50, posY: 50 },
+  edit: { trimStart: 0, trimEnd: duration, speed: 1, aspect: 'original', fit: 'crop', posX: 50, posY: 50 },
   texts: [],
   censors: [],
   bleeps: [],

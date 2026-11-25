@@ -73,6 +73,8 @@ export interface EditSettings {
   speed: number;
   /** format de sortie (recadrage) */
   aspect: Aspect;
+  /** crop = recadrer (rogner) ; blur = vidéo entière sur fond flouté */
+  fit: 'crop' | 'blur';
   /** position du cadre sur l'axe rogné, en % (50 = centré) */
   posX: number;
   posY: number;

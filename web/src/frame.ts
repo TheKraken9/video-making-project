@@ -8,6 +8,9 @@ export const ASPECTS: Record<Aspect, { label: string; ratio: number; width: numb
   '4:5': { label: '4:5 portrait', ratio: 4 / 5, width: 1080, height: 1350 },
 };
 
+/** Même valeurs que server/frame.js (fond flouté). */
+export const BLUR_BG = { downscale: 8, radius: 6, dim: 0.8, sigma: 52 };
+
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
 export interface Rect {

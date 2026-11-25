@@ -2,7 +2,7 @@
 // Module pur (aucun accès disque) : facile à tester.
 
 import path from 'node:path';
-import { cropRect, outputSize } from './frame.js';
+import { BLUR_BG, cropRect, outputSize } from './frame.js';
 import { saturationLut } from './saturation.js';
 
 const num = (n) => String(Math.round(n * 1000) / 1000);
@@ -112,8 +112,9 @@ function textFilter(text, textFile, fontFile, video) {
  */
 export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fontFile, fingerprintId }) {
   const D = project.duration; // durée de la vidéo finale
-  const { trimStart, trimEnd, speed, aspect, posX, posY } = project.edit;
-  // Image après recadrage : toutes les positions en % s'y rapportent
+  const { trimStart, trimEnd, speed, aspect, posX, posY, fit } = project.edit;
+  const blurFit = aspect !== 'original' && fit === 'blur';
+  // Image finale (après recadrage ou fond flouté) : toutes les positions en % s'y rapportent
   const crop = cropRect(video.width, video.height, aspect, posX, posY);
   const frame = outputSize(crop.w, crop.h, aspect);
   const files = [];
@@ -138,10 +139,27 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fon
   // ---------- Vidéo : coupe + vitesse, puis saturation, zones et textes (le texte reste net) ----------
   const base = [`trim=start=${num(trimStart)}:end=${num(trimEnd)}`, `setpts=(PTS-STARTPTS)/${num(speed)}`];
   if (video.fps && video.fps * speed > 60) base.push('fps=60'); // évite les cadences absurdes en accéléré
-  if (aspect !== 'original') {
+  if (aspect !== 'original' && !blurFit) {
     base.push(`crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`, `scale=${frame.width}:${frame.height}:flags=lanczos`, 'setsar=1');
   }
-  graph.push(`[0:v]${base.join(',')}[vcut]`);
+  if (blurFit) {
+    // Vidéo entière centrée sur un fond fait d'elle-même, agrandie et floutée
+    const { width: W, height: H } = frame;
+    const sw = even(W / BLUR_BG.downscale);
+    const sh = even(H / BLUR_BG.downscale);
+    const r = BLUR_BG.radius;
+    const d = num(BLUR_BG.dim);
+    graph.push(
+      `[0:v]${base.join(',')},split=2[vbg0][vfg0]`,
+      `[vbg0]scale=${sw}:${sh}:force_original_aspect_ratio=increase,crop=${sw}:${sh},` +
+        `boxblur=luma_radius=${r}:luma_power=3:chroma_radius=${Math.min(r, Math.floor(Math.min(sw, sh) / 4) - 1)}:chroma_power=3,` +
+        `scale=${W}:${H}:flags=bilinear,colorchannelmixer=rr=${d}:gg=${d}:bb=${d},setsar=1[vbg]`,
+      `[vfg0]scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,setsar=1[vfg]`,
+      `[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vcut]`,
+    );
+  } else {
+    graph.push(`[0:v]${base.join(',')}[vcut]`);
+  }
   let cur = '[vcut]';
   const sat = project.saturation;
   if (sat.enabled) {

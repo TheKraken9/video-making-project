@@ -146,6 +146,17 @@ describe('buildRenderArgs', () => {
     assert.match(f, /fontsize=96/, 'taille du texte relative à la hauteur 1920');
   });
 
+  test('fond flouté : vidéo entière centrée sur un fond flouté, puis textes', () => {
+    const p = validateProject({ edit: { aspect: '9:16', fit: 'blur' }, texts: [{ text: 'A', start: 0, end: 1 }] }, 10);
+    const f = filterOf(build(p).args);
+    assert.match(f, /split=2\[vbg0\]\[vfg0\]/);
+    assert.match(f, /\[vbg0\]scale=134:240:force_original_aspect_ratio=increase,crop=134:240,boxblur=.*,scale=1080:1920:flags=bilinear,colorchannelmixer=rr=0.8/);
+    assert.match(f, /\[vfg0\]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2/);
+    assert.match(f, /\[vbg\]\[vfg\]overlay=\(W-w\)\/2:\(H-h\)\/2\[vcut\]/);
+    assert.doesNotMatch(f, /crop=406/, 'pas de recadrage en mode fond flouté');
+    assert.match(f, /fontsize=/);
+  });
+
   test('atempo : enchaînement pour les vitesses lentes', () => {
     assert.deepEqual(atempoChain(1), []);
     assert.deepEqual(atempoChain(0.25), ['atempo=0.5', 'atempo=0.5']);
@@ -247,6 +258,30 @@ describe('rendu réel avec FFmpeg', () => {
     const tags = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', out]).toString();
     assert.ok(!tags.includes('Original'), 'métadonnées d\'origine supprimées');
     assert.ok(tags.includes(job.output.fingerprintId));
+  });
+
+  test('rendu réel en fond flouté 9:16', async () => {
+    const v = await uploadFile('in.mp4');
+    const res = await fetch(`${url}/api/render`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        videoId: v.id,
+        edit: { aspect: '9:16', fit: 'blur' },
+        censors: [{ x: 0, y: 0, w: 100, h: 20, start: 0, end: 3, mode: 'blur' }],
+      }),
+    });
+    let job = await res.json();
+    while (job.status === 'queued' || job.status === 'running') {
+      await new Promise((r) => setTimeout(r, 200));
+      job = await (await fetch(`${url}/api/jobs/${job.id}`)).json();
+    }
+    assert.equal(job.status, 'done', job.error);
+    const out = path.join(dir, 'out-blur.mp4');
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(out, Buffer.from(await (await fetch(`${url}/api/jobs/${job.id}/download`)).arrayBuffer()));
+    const info = await probe(out);
+    assert.deepEqual([info.width, info.height], [1080, 1920]);
   });
 
   test('refuse un projet invalide', async () => {
