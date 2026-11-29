@@ -64,7 +64,7 @@ async function start() {
     minHeight: 640,
     title: 'Monteur Vidéo',
     backgroundColor: '#0f1115',
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     webPreferences: { contextIsolation: true, sandbox: true },
   });
   win.maximize();
