@@ -1367,3 +1367,107 @@ select {
 .project-media-files li > label {
   margin-top: 8px;
 }
+
+.app-shell.editing {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.app-toolbar {
+  padding: 10px clamp(12px, 2.5vw, 30px);
+  flex-wrap: wrap;
+}
+
+.app-toolbar nav,
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.app-toolbar [aria-current='page'] {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.toolbar-actions {
+  margin-inline-start: auto;
+}
+
+.editor-shell {
+  flex: 1;
+  min-height: 0;
+}
+
+.editor-shell .app {
+  height: 100%;
+}
+
+.editor-file,
+.direct-import-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px clamp(12px, 2.5vw, 30px);
+  border-bottom: 1px solid var(--line);
+}
+
+.editor-file strong {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.editor-file .muted {
+  flex-shrink: 0;
+}
+
+.editor-welcome {
+  width: min(660px, calc(100% - 28px));
+  margin: clamp(36px, 11vh, 116px) auto 24px;
+}
+
+.editor-welcome h1 {
+  font-size: clamp(30px, 5vw, 46px);
+  letter-spacing: -0.035em;
+}
+
+.editor-welcome .dropzone {
+  width: 100%;
+  margin-bottom: 18px;
+}
+
+.editor-welcome .dropzone strong {
+  font-size: 17px;
+}
+
+.toolbar-import {
+  border-color: var(--accent);
+}
+
+.toolbar-import .batch-header {
+  margin-bottom: 12px;
+}
+
+.toolbar-import .batch-header h2 {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .toolbar-actions {
+    margin-inline-start: 0;
+  }
+
+  .app-shell.editing {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .editor-shell .app {
+    height: auto;
+    min-height: 75dvh;
+  }
+}

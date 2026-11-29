@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mediaUrl } from './api';
-import { BatchWorkspace } from './components/BatchWorkspace';
+import { mediaUrl, uploadMedia } from './api';
+import { BatchWorkspace, type ProjectImportMode } from './components/BatchWorkspace';
 import { emptyProject, newText } from './projectDefaults';
 import { ExportPanel } from './components/ExportPanel';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -25,16 +25,102 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 export function App() {
+  const [screen, setScreen] = useState<'editor' | 'projects'>('editor');
+  const [importMode, setImportMode] = useState<ProjectImportMode | null>(null);
   const [editing, setEditing] = useState<{ video: Media; tracks: Media[] } | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const editingVisible = screen === 'editor' && editing !== null;
+
+  function openProjects(mode: ProjectImportMode | null = null) {
+    setImportMode(mode);
+    setScreen('projects');
+  }
+
+  function openEditor(video: Media, tracks: Media[]) {
+    if (progress !== null) return;
+    if (editing && editing.video.id !== video.id && !confirm('Ouvrir une autre vidéo et quitter le montage actuel ?')) return;
+    setEditing({ video, tracks });
+    setScreen('editor');
+  }
+
+  async function openVideo(file: File) {
+    if (progress !== null) return;
+    if (editing && !confirm('Ouvrir une autre vidéo et quitter le montage actuel ?')) return;
+    setError('');
+    setProgress(0);
+    try {
+      const video = await uploadMedia(file, setProgress);
+      if (video.kind !== 'video') throw new Error('Choisis un fichier vidéo.');
+      setEditing({ video, tracks: [] });
+      setScreen('editor');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setProgress(null);
+    }
+  }
+
   return (
-    <>
-      <div hidden={Boolean(editing)}><BatchWorkspace onEdit={(video, tracks) => setEditing({ video, tracks })} /></div>
-      {editing && <Editor key={editing.video.id} {...editing} onBack={() => setEditing(null)} />}
-    </>
+    <div className={editingVisible ? 'app-shell editing' : 'app-shell'}>
+      <header className="topbar app-toolbar">
+        <span className="brand">Monteur Vidéo</span>
+        <nav aria-label="Navigation principale">
+          <button type="button" className="ghost" aria-current={screen === 'editor' ? 'page' : undefined}
+            onClick={() => setScreen('editor')}>Montage</button>
+          <button type="button" className="ghost" aria-current={screen === 'projects' ? 'page' : undefined}
+            onClick={() => openProjects()}>Projets</button>
+        </nav>
+        <div className="toolbar-actions">
+          <button type="button" className="ghost" onClick={() => openProjects('files')}>Importer des fichiers</button>
+          <button type="button" className="ghost" onClick={() => openProjects('directory')}>Importer un dossier</button>
+          <button type="button" className="primary" disabled={progress !== null} onClick={() => fileInput.current?.click()}>Ouvrir une vidéo</button>
+          <ThemeToggle />
+        </div>
+      </header>
+      <input ref={fileInput} hidden type="file" accept="video/*" onChange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (file) void openVideo(file);
+      }} />
+      {(progress !== null || error) && <div className="direct-import-status" role={error ? 'alert' : 'status'}>
+        {error ? <span className="error">{error}</span> : progress === 1
+          ? 'Analyse de la vidéo…' : `Import de la vidéo · ${Math.round((progress ?? 0) * 100)} %`}
+      </div>}
+      <div hidden={screen !== 'projects'}>
+        <BatchWorkspace onEdit={openEditor} importMode={importMode} onCloseImport={() => setImportMode(null)} />
+      </div>
+      {editing && <div className="editor-shell" hidden={!editingVisible}>
+        <Editor key={editing.video.id} {...editing} active={editingVisible} />
+      </div>}
+      {screen === 'editor' && !editing && (
+        <main className="welcome editor-welcome">
+          <h1>Monter une vidéo</h1>
+          <p className="muted">Ouvre une vidéo pour accéder à la timeline, aux textes, aux filtres et à la musique.</p>
+          <button type="button" className={`dropzone ${dragging ? 'over' : ''}`}
+            aria-disabled={progress !== null} onClick={() => progress === null && fileInput.current?.click()}
+            onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              const file = event.dataTransfer.files[0];
+              if (file) void openVideo(file);
+            }}>
+            <span className="drop-icon" aria-hidden="true">↑</span>
+            <strong>Glisse une vidéo ici</strong>
+            <span className="muted">ou clique pour choisir un fichier · MP4, MOV, WebM</span>
+          </button>
+          <button type="button" className="ghost" onClick={() => openProjects()}>Ouvrir les projets</button>
+        </main>
+      )}
+    </div>
   );
 }
 
-function Editor({ video, tracks, onBack }: { video: Media; tracks: Media[]; onBack: () => void }) {
+function Editor({ video, tracks, active }: { video: Media; tracks: Media[]; active: boolean }) {
   const [music, setMusic] = useState<Media | null>(null);
   const [project, setProject] = useState<Project>(() => emptyProject(video.duration));
   const [selection, setSelection] = useState<Selection>(null);
@@ -173,11 +259,17 @@ function Editor({ video, tracks, onBack }: { video: Media; tracks: Media[]; onBa
     else v.pause();
   }, []);
 
+  useEffect(() => {
+    if (!active) videoRef.current?.pause();
+  }, [active]);
+
   // Raccourcis clavier
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el.closest('input, textarea, select, [contenteditable]')) return;
+      if (e.code === 'Space' && el.closest('button, a[href]')) return;
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
@@ -259,23 +351,10 @@ function Editor({ video, tracks, onBack }: { video: Media; tracks: Media[]; onBa
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">🎬 Monteur Vidéo</div>
-        <div className="file-info">
-          <span>{video.name}</span>
-          <span className="muted">
-            {video.width}×{video.height}
-          </span>
-          <ThemeToggle />
-          <button
-            type="button"
-            className="ghost small"
-            onClick={() => confirm('Quitter ce montage et revenir au projet ?') && onBack()}
-          >
-            Retour au projet
-          </button>
-        </div>
-      </header>
+      <div className="editor-file" aria-label="Vidéo ouverte">
+        <strong>{video.name}</strong>
+        <span className="muted">{video.width} × {video.height}</span>
+      </div>
 
       <main className="workspace">
         <section className="stage">
