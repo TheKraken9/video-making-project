@@ -57,6 +57,48 @@ npm start
 
 Tout est alors servi sur http://localhost:3001.
 
+## Application de bureau (à donner à un client)
+
+L'application peut être livrée comme un logiciel normal, qui tourne **entièrement sur l'ordinateur du client** :
+FFmpeg, le serveur et les polices sont inclus, il n'y a rien d'autre à installer et aucune vidéo ne quitte la machine.
+
+| Système | Fichier | Installation |
+| --- | --- | --- |
+| Windows | `Monteur Vidéo Setup x.y.z.exe` | double-clic, suivant, suivant (raccourci sur le bureau) |
+| Windows | `Monteur Vidéo-x.y.z-portable.exe` | aucune installation : on lance directement le fichier |
+| macOS | `Monteur Vidéo-x.y.z.dmg` | glisser l'application dans Applications |
+| Linux | `Monteur Vidéo-x.y.z.AppImage` | rendre exécutable puis double-clic |
+
+**Obtenir les installateurs** : la GitHub Action `.github/workflows/desktop.yml` les construit sur Windows, macOS et Linux
+à chaque push (onglet *Actions* → dernière exécution → *Artifacts*). Pour publier une version téléchargeable :
+
+```bash
+git tag v0.1.0
+```
+
+```bash
+git push origin v0.1.0
+```
+
+Les fichiers apparaissent alors dans les *Releases* du dépôt.
+
+**Construire soi-même** (sur le système visé : chaque système embarque son propre FFmpeg) :
+
+```bash
+npm run dist
+```
+
+Tester l'application de bureau sans créer d'installateur :
+
+```bash
+npm run desktop
+```
+
+À savoir :
+- **Installateurs non signés** : Windows peut afficher « Windows a protégé votre ordinateur » (cliquer sur *Informations complémentaires* → *Exécuter quand même*). Sur macOS : clic droit → *Ouvrir* la première fois. Un certificat de signature (payant) supprime ces avertissements.
+- **Données** : les vidéos envoyées et les exports sont rangés dans le dossier de l'application (`%APPDATA%\Monteur Video` sous Windows, `~/Library/Application Support/Monteur Video` sous macOS, `~/.config/Monteur Video` sous Linux) et supprimés après 24 h.
+- **Licence de FFmpeg** : FFmpeg est distribué sous licence GPL. Si tu redistribues l'application, joins sa licence (fournie dans `ffmpeg-static`).
+
 ## Tests
 
 ```bash

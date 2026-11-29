@@ -268,7 +268,8 @@ describe('rendu réel avec FFmpeg', () => {
     gen(path.join(dir, 'music.mp3'), ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=1']);
     gen(path.join(dir, 'text.png'), ['-f', 'lavfi', '-i', 'color=c=red@0.5:s=1080x1920,format=rgba', '-frames:v', '1']);
     textPng = `data:image/png;base64,${readFileSync(path.join(dir, 'text.png')).toString('base64')}`;
-    const app = await createApp({ dataDir: path.join(dir, 'data') });
+    // dossier caché (comme ~/.config sous Linux) : les fichiers doivent quand même être servis
+    const app = await createApp({ dataDir: path.join(dir, '.config', 'data') });
     server = app.listen(0);
     url = `http://localhost:${server.address().port}`;
   });
@@ -290,6 +291,8 @@ describe('rendu réel avec FFmpeg', () => {
     const v = await uploadFile('in.mp4');
     assert.equal(v.kind, 'video');
     assert.equal(v.width, 640);
+    const media = await fetch(`${url}/api/media/${v.id}`, { headers: { Range: 'bytes=0-99' } });
+    assert.equal(media.status, 206, 'vidéo lisible dans l\'aperçu');
     const m = await uploadFile('music.mp3');
     assert.equal(m.kind, 'audio');
 

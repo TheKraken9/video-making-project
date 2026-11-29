@@ -58,7 +58,8 @@ export async function createApp({ dataDir, staticDir } = {}) {
   app.get('/api/media/:id', (req, res) => {
     const item = media.get(req.params.id);
     if (!item) return res.status(404).json({ error: 'Média introuvable.' });
-    res.sendFile(item.path);
+    // dotfiles : le dossier de données peut être caché (ex. ~/.config sous Linux)
+    res.sendFile(item.path, { dotfiles: 'allow' });
   });
 
   app.post('/api/render', (req, res) => {
@@ -91,7 +92,7 @@ export async function createApp({ dataDir, staticDir } = {}) {
   app.get('/api/jobs/:id/download', (req, res) => {
     const job = jobs.get(req.params.id);
     if (job?.status !== 'done') return res.status(404).json({ error: 'Rendu indisponible.' });
-    res.download(job.output.path, `video-${job.output.fingerprintId.slice(0, 8)}.mp4`);
+    res.download(job.output.path, `video-${job.output.fingerprintId.slice(0, 8)}.mp4`, { dotfiles: 'allow' });
   });
 
   if (staticDir && existsSync(staticDir)) {
@@ -101,7 +102,8 @@ export async function createApp({ dataDir, staticDir } = {}) {
 
   app.use((err, _req, res, _next) => {
     const tooBig = err?.code === 'LIMIT_FILE_SIZE';
-    res.status(tooBig ? 413 : 500).json({ error: tooBig ? 'Fichier trop volumineux (2 Go max).' : err.message });
+    const status = tooBig ? 413 : Number(err?.status || err?.statusCode) || 500;
+    res.status(status).json({ error: tooBig ? 'Fichier trop volumineux (2 Go max).' : err.message });
   });
 
   // Nettoyage périodique des fichiers anciens
