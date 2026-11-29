@@ -226,7 +226,7 @@ export function App() {
       bold: true,
       italic: false,
       align: 'center',
-      outline: true,
+      outline: false,
       outlineColor: '#000000',
       background: 'none',
       backgroundColor: '#000000',
