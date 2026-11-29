@@ -66,60 +66,70 @@ export function App() {
 
   return (
     <div className={editingVisible ? 'app-shell editing' : 'app-shell'}>
-      <header className="topbar app-toolbar">
-        <span className="brand">Monteur Vidéo</span>
-        <nav aria-label="Navigation principale">
-          <button type="button" className="ghost" aria-current={screen === 'editor' ? 'page' : undefined}
-            onClick={() => setScreen('editor')}>Montage</button>
-          <button type="button" className="ghost" aria-current={screen === 'library' ? 'page' : undefined}
-            onClick={() => openLibrary()}>Bibliothèque</button>
-          <button type="button" className="ghost" aria-current={screen === 'history' ? 'page' : undefined}
-            onClick={() => { setImportMode(null); setScreen('history'); }}>Historique</button>
+      <aside className="studio-rail">
+        <div className="studio-brand"><span className="studio-mark" aria-hidden="true" /><strong>Monteur Vidéo</strong></div>
+        <nav aria-label="Navigation principale" className="studio-nav">
+          <button type="button" aria-current={screen === 'editor' ? 'page' : undefined}
+            onClick={() => setScreen('editor')}><span className="studio-icon icon-montage" aria-hidden="true" />Montage</button>
+          <button type="button" aria-current={screen === 'library' ? 'page' : undefined}
+            onClick={() => openLibrary()}><span className="studio-icon icon-library" aria-hidden="true" />Bibliothèque</button>
+          <button type="button" aria-current={screen === 'history' ? 'page' : undefined}
+            onClick={() => { setImportMode(null); setScreen('history'); }}><span className="studio-icon icon-history" aria-hidden="true" />Historique</button>
         </nav>
-        <div className="toolbar-actions">
-          <button type="button" className="ghost" onClick={() => openLibrary('files')}>Importer des fichiers</button>
-          <button type="button" className="ghost" onClick={() => openLibrary('directory')}>Importer un dossier</button>
-          <button type="button" className="primary" disabled={progress !== null} onClick={() => fileInput.current?.click()}>Ouvrir une vidéo</button>
-          <ThemeToggle />
+        <ThemeToggle className="studio-theme" />
+      </aside>
+      <div className="studio-main">
+        <header className="app-toolbar">
+          <div className="toolbar-actions">
+            <button type="button" className={screen === 'library' ? 'primary' : 'ghost'} onClick={() => openLibrary('files')}>Importer des fichiers</button>
+            <button type="button" className="ghost" onClick={() => openLibrary('directory')}>Importer un dossier</button>
+            <button type="button" className={screen === 'editor' ? 'primary' : ''}
+              disabled={progress !== null} onClick={() => fileInput.current?.click()}>Ouvrir une vidéo</button>
+          </div>
+        </header>
+        <input ref={fileInput} hidden type="file" accept="video/*" onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) void openVideo(file);
+        }} />
+        {(progress !== null || error) && <div className="direct-import-status" role={error ? 'alert' : 'status'}>
+          {error ? <span className="error">{error}</span> : progress === 1
+            ? 'Analyse de la vidéo…' : `Import de la vidéo · ${Math.round((progress ?? 0) * 100)} %`}
+        </div>}
+        <div hidden={screen !== 'library'}>
+          <BatchWorkspace onEdit={openEditor} importMode={importMode} onCloseImport={() => setImportMode(null)} />
         </div>
-      </header>
-      <input ref={fileInput} hidden type="file" accept="video/*" onChange={(event) => {
-        const file = event.currentTarget.files?.[0];
-        event.currentTarget.value = '';
-        if (file) void openVideo(file);
-      }} />
-      {(progress !== null || error) && <div className="direct-import-status" role={error ? 'alert' : 'status'}>
-        {error ? <span className="error">{error}</span> : progress === 1
-          ? 'Analyse de la vidéo…' : `Import de la vidéo · ${Math.round((progress ?? 0) * 100)} %`}
-      </div>}
-      <div hidden={screen !== 'library'}>
-        <BatchWorkspace onEdit={openEditor} importMode={importMode} onCloseImport={() => setImportMode(null)} />
+        {screen === 'history' && <GenerationHistory />}
+        {editing && <div className="editor-shell" hidden={!editingVisible}>
+          <Editor key={editing.video.id} {...editing} active={editingVisible} />
+        </div>}
+        {screen === 'editor' && !editing && (
+          <main className="studio-welcome">
+            <section className="welcome-card" aria-labelledby="welcome-title">
+              <div className="welcome-copy">
+                <h1 id="welcome-title">Monter une vidéo</h1>
+                <p>Coupe tes plans, ajoute des textes et règle le son sur la timeline.</p>
+                <button type="button" className="ghost" onClick={() => openLibrary()}>Ouvrir la bibliothèque <span aria-hidden="true">→</span></button>
+              </div>
+              <button type="button" className={`studio-dropzone ${dragging ? 'over' : ''}`}
+                aria-disabled={progress !== null} onClick={() => progress === null && fileInput.current?.click()}
+                onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragging(false);
+                  const file = event.dataTransfer.files[0];
+                  if (file) void openVideo(file);
+                }}>
+                <span className="studio-drop-icon" aria-hidden="true">↑</span>
+                <strong>Glisse une vidéo ici</strong>
+                <span>ou clique pour choisir un fichier</span>
+                <small>MP4 · MOV · WebM</small>
+              </button>
+            </section>
+          </main>
+        )}
       </div>
-      {screen === 'history' && <GenerationHistory />}
-      {editing && <div className="editor-shell" hidden={!editingVisible}>
-        <Editor key={editing.video.id} {...editing} active={editingVisible} />
-      </div>}
-      {screen === 'editor' && !editing && (
-        <main className="welcome editor-welcome">
-          <h1>Monter une vidéo</h1>
-          <p className="muted">Ouvre une vidéo pour accéder à la timeline, aux textes, aux filtres et à la musique.</p>
-          <button type="button" className={`dropzone ${dragging ? 'over' : ''}`}
-            aria-disabled={progress !== null} onClick={() => progress === null && fileInput.current?.click()}
-            onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setDragging(false);
-              const file = event.dataTransfer.files[0];
-              if (file) void openVideo(file);
-            }}>
-            <span className="drop-icon" aria-hidden="true">↑</span>
-            <strong>Glisse une vidéo ici</strong>
-            <span className="muted">ou clique pour choisir un fichier · MP4, MOV, WebM</span>
-          </button>
-          <button type="button" className="ghost" onClick={() => openLibrary()}>Ouvrir la bibliothèque</button>
-        </main>
-      )}
     </div>
   );
 }

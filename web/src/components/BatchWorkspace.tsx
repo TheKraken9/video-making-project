@@ -284,34 +284,42 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
           ? [...new Set([...previous, ...ids])]
           : previous.filter((id) => !ids.includes(id)))} />
       {errors.length > 0 && <ul className="error" role="alert">{errors.map((message, index) => <li key={index}>{message}</li>)}</ul>}
-      <section className="batch-card">
+      <section className="batch-card generation-panel">
         <h2>Générer les variantes</h2>
-        <p className="muted">{selected.length} source(s) sélectionnée(s) · {tracks.length} musique(s) · {endings.length} vidéo(s) de fin dans la collection</p>
-        <label>Nombre de variantes par vidéo
-          <input type="number" min={1} max={filters.length} value={count} disabled={busy} onChange={(e) => setCount(e.target.value)} />
-        </label>
-        <label>Textes à afficher (facultatif, un par variante)
-          <textarea rows={4} value={captions} disabled={busy} onChange={(e) => setCaptions(e.target.value)} />
-        </label>
-        <p className="muted">Les textes manquants sont générés à partir du nom de la vidéo. Chaque variante reçoit un filtre différent.</p>
-        <fieldset className="variant-join" disabled={busy || !endings.length}>
-          <legend>Ordre des clips</legend>
-          <label><input type="radio" name={`join-${id}`} checked={!endingBefore} onChange={() => setEndingBefore(false)} /> Source → Vidéo associée</label>
-          <label><input type="radio" name={`join-${id}`} checked={endingBefore} onChange={() => setEndingBefore(true)} /> Vidéo associée → Source</label>
-        </fieldset>
-        {endings.length === 0 && <p className="hint">Importe une vidéo dans « Vidéos de fin » pour l’associer aux variantes.</p>}
-        <div className="variant-audio-grid">
-          <ClipAudio title="Audio de la source" keepAudio={keepSourceAudio} onKeepAudio={setKeepSourceAudio}
-            track={sourceTrack} onTrack={setSourceTrack} tracks={tracks} disabled={busy} />
-          <ClipAudio title="Audio de la vidéo associée" keepAudio={keepEndingAudio} onKeepAudio={setKeepEndingAudio}
-            track={endingTrack} onTrack={setEndingTrack} tracks={tracks} disabled={busy || !endings.length} />
+        <div className="generation-settings">
+          <div className="generation-text">
+            <label>Nombre de variantes par vidéo
+              <input type="number" min={1} max={filters.length} value={count} disabled={busy} onChange={(e) => setCount(e.target.value)} />
+            </label>
+            <label>Textes à afficher (facultatif, un par variante)
+              <textarea rows={4} value={captions} disabled={busy} onChange={(e) => setCaptions(e.target.value)} />
+            </label>
+            <p className="hint">Les textes manquants sont générés à partir du nom de la vidéo. Chaque variante reçoit un filtre différent.</p>
+          </div>
+          <div className="generation-media">
+            <fieldset className="variant-join" disabled={busy || !endings.length}>
+              <legend>Ordre des clips</legend>
+              <label><input type="radio" name={`join-${id}`} checked={!endingBefore} onChange={() => setEndingBefore(false)} /> Source → Vidéo associée</label>
+              <label><input type="radio" name={`join-${id}`} checked={endingBefore} onChange={() => setEndingBefore(true)} /> Vidéo associée → Source</label>
+            </fieldset>
+            {endings.length === 0 && <p className="hint">Importe une vidéo dans « Vidéos de fin » pour l’associer aux variantes.</p>}
+            <div className="variant-audio-grid">
+              <ClipAudio title="Audio de la source" keepAudio={keepSourceAudio} onKeepAudio={setKeepSourceAudio}
+                track={sourceTrack} onTrack={setSourceTrack} tracks={tracks} disabled={busy} />
+              <ClipAudio title="Audio de la vidéo associée" keepAudio={keepEndingAudio} onKeepAudio={setKeepEndingAudio}
+                track={endingTrack} onTrack={setEndingTrack} tracks={tracks} disabled={busy || !endings.length} />
+            </div>
+            {validCount && tracks.length > 0 && tracks.length < variants &&
+              (sourceTrack === 'rotate' || Boolean(endings.length && endingTrack === 'rotate')) &&
+              <p className="hint">Les pistes sont réutilisées quand il y a plus de variantes que de musiques.</p>}
+          </div>
         </div>
-        {validCount && tracks.length > 0 && tracks.length < variants &&
-          (sourceTrack === 'rotate' || Boolean(endings.length && endingTrack === 'rotate')) &&
-          <p className="hint">Les pistes sont réutilisées quand il y a plus de variantes que de musiques.</p>}
-        <button className="primary" disabled={busy || running || !selected.length || !validCount} onClick={() => void generate()}>
-          {submitting ? 'Envoi des variantes…' : running ? 'Rendus en cours…' : `Générer ${validCount ? selected.length * variants : ''} exports`}
-        </button>
+        <footer className="generation-actions">
+          <span className="muted">{selected.length ? `${selected.length} vidéo(s) sélectionnée(s)` : 'Sélectionne les vidéos sources à traiter.'}</span>
+          <button className="primary" disabled={busy || running || !selected.length || !validCount} onClick={() => void generate()}>
+            {submitting ? 'Envoi des variantes…' : running ? 'Rendus en cours…' : `Générer ${validCount ? selected.length * variants : ''} exports`}
+          </button>
+        </footer>
       </section>
       {archivePath && <p className="generation-path">Dossier d’export <strong>{archivePath}</strong></p>}
       {results.length > 0 && <VariantResults results={results} pollError={pollError} />}

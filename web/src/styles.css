@@ -1302,7 +1302,7 @@ select {
   display: block;
 }
 
-.batch-card label > :is(input:not([type='checkbox']), select, textarea) {
+.batch-card label > :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
   display: block;
   max-width: 100%;
   margin: 6px 0 0;
@@ -1351,96 +1351,202 @@ select {
 
 
 
-.app-shell.editing {
+/* Cadre de l’application */
+.app-shell {
+  display: grid;
+  grid-template-columns: 182px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.studio-rail {
+  position: sticky;
+  top: 0;
   display: flex;
+  align-self: start;
   flex-direction: column;
+  gap: 22px;
   height: 100dvh;
+  padding: 15px 12px;
+  border-inline-end: 1px solid var(--line);
+  background: var(--panel);
 }
-
-.app-toolbar {
-  padding: 10px clamp(12px, 2.5vw, 30px);
-  flex-wrap: wrap;
-}
-
-.app-toolbar nav,
-.toolbar-actions {
+.studio-brand {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 10px;
+  padding-inline: 4px;
+  font-size: 14px;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
 }
-
-.app-toolbar [aria-current='page'] {
-  background: var(--panel-2);
+.studio-mark {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--accent);
+}
+.studio-mark::after {
+  content: '';
+  border: 6px solid transparent;
+  border-inline-start: 9px solid white;
+  transform: translateX(3px);
+}
+.studio-nav {
+  display: grid;
+  gap: 5px;
+}
+.studio-nav button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 9px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  text-align: start;
+}
+.studio-nav button:hover,
+.studio-nav button[aria-current='page'] {
   color: var(--text);
+  background: var(--panel-2);
 }
-
-.toolbar-actions {
-  margin-inline-start: auto;
+.studio-nav button[aria-current='page'] {
+  font-weight: 650;
+  box-shadow: inset 2px 0 var(--accent);
 }
-
-.editor-shell {
-  flex: 1;
-  min-height: 0;
+.studio-icon {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 14px;
+  flex: 0 0 16px;
+  color: inherit;
 }
-
-.editor-shell .app {
-  height: 100%;
+.studio-nav [aria-current] .studio-icon { color: var(--accent-2); }
+.icon-montage,
+.icon-library {
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
 }
-
-.editor-file,
-.direct-import-status {
+.icon-montage::after,
+.icon-library::before,
+.icon-history::after {
+  content: '';
+  position: absolute;
+}
+.icon-montage::after { inset: 4px 0 auto; border-top: 1px solid currentColor; }
+.icon-library { height: 11px; margin-top: 3px; }
+.icon-library::before { width: 7px; height: 3px; border: 1px solid currentColor; border-bottom: 0; border-radius: 2px 2px 0 0; top: -4px; }
+.icon-history { height: 16px; border: 1.5px solid currentColor; border-radius: 50%; }
+.icon-history::after { width: 4px; height: 5px; border-left: 1px solid currentColor; border-bottom: 1px solid currentColor; left: 6px; top: 3px; }
+.studio-theme { margin-top: auto; align-self: flex-start; }
+.studio-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.app-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: 62px;
+  padding: 10px clamp(12px, 2.5vw, 30px);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.editor-shell { flex: 1; min-height: 0; }
+.editor-shell .app { height: 100%; }
+.app-shell.editing { height: 100dvh; }
+.editor-file, .direct-import-status {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 9px clamp(12px, 2.5vw, 30px);
   border-bottom: 1px solid var(--line);
 }
-
-.editor-file strong {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.editor-file strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.editor-file .muted { flex-shrink: 0; }
+.studio-welcome {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  padding: clamp(22px, 6vw, 72px);
 }
-
-.editor-file .muted {
-  flex-shrink: 0;
+.welcome-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+  align-items: center;
+  gap: clamp(20px, 5vw, 70px);
+  width: min(950px, 100%);
+  padding: clamp(22px, 4vw, 52px);
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  background: var(--panel);
 }
-
-.editor-welcome {
-  width: min(660px, calc(100% - 28px));
-  margin: clamp(36px, 11vh, 116px) auto 24px;
+.welcome-copy h1 {
+  margin: 0;
+  font-size: clamp(30px, 4vw, 55px);
+  line-height: 1.02;
+  letter-spacing: -0.055em;
 }
-
-.editor-welcome h1 {
-  font-size: clamp(30px, 5vw, 46px);
-  letter-spacing: -0.035em;
-}
-
-.editor-welcome .dropzone {
+.welcome-copy p { margin: 16px 0 22px; color: var(--muted); line-height: 1.6; max-width: 34ch; }
+.welcome-copy button { padding-inline-start: 0; }
+.welcome-copy button span { margin-inline-start: 6px; color: var(--accent-2); }
+.studio-dropzone {
+  display: flex;
   width: 100%;
-  margin-bottom: 18px;
+  min-height: 224px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  border: 1px dashed var(--hover-line);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--muted);
 }
-
-.editor-welcome .dropzone strong {
-  font-size: 17px;
+.studio-dropzone:hover, .studio-dropzone.over { border-color: var(--accent); background: var(--drop-hover); }
+.studio-dropzone strong { margin-top: 4px; color: var(--text); font-size: 16px; }
+.studio-dropzone small { margin-top: 8px; }
+.studio-drop-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent-2);
+  font-size: 23px;
 }
-
-@media (max-width: 720px) {
-  .toolbar-actions {
-    margin-inline-start: 0;
-  }
-
-  .app-shell.editing {
+@media (min-width: 901px) and (max-width: 1150px) {
+  .editor-shell .workspace { grid-template-columns: minmax(0, 1fr) 300px; }
+}
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .studio-rail {
+    position: static;
     height: auto;
-    min-height: 100dvh;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 18px;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--line);
   }
-
-  .editor-shell .app {
-    height: auto;
-    min-height: 75dvh;
-  }
+  .studio-nav { display: flex; flex-wrap: wrap; }
+  .studio-theme { margin: 0 0 0 auto; }
+  .app-shell.editing { height: auto; }
+  .editor-shell .app { height: auto; min-height: 75dvh; }
+}
+@media (max-width: 620px) {
+  .studio-nav { order: 3; width: 100%; gap: 3px; }
+  .studio-nav button { padding-inline: 7px; gap: 5px; }
+  .app-toolbar { justify-content: flex-start; }
+  .toolbar-actions { gap: 4px; }
+  .toolbar-actions button { padding-inline: 7px; }
+  .welcome-card { grid-template-columns: minmax(0, 1fr); }
 }
 
 .project-explorer {
@@ -1882,4 +1988,33 @@ button.explorer-name {
   .history-nav { max-height: 200px; overflow-y: auto; border-inline-end: 0; border-bottom: 1px solid var(--line); }
   .history-content { padding: 12px; }
   .archive-source li { flex-wrap: wrap; }
+}
+
+.generation-panel { padding: 20px; }
+.generation-settings {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.75fr) minmax(0, 1.25fr);
+  gap: 20px;
+}
+.generation-text label + label { margin-top: 14px; }
+.generation-text textarea { width: 100%; }
+.generation-media .variant-join { margin-top: 0; }
+.generation-media input[type='radio'],
+.generation-media input[type='checkbox'],
+.explorer-table input[type='checkbox'] {
+  margin-inline-end: 5px;
+  accent-color: var(--accent);
+}
+.generation-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 760px) {
+  .generation-settings { grid-template-columns: minmax(0, 1fr); }
 }
