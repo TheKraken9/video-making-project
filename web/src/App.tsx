@@ -1,29 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mediaUrl, uploadMedia } from './api';
+import { mediaUrl } from './api';
+import { BatchWorkspace } from './components/BatchWorkspace';
+import { emptyProject, newText } from './projectDefaults';
 import { ExportPanel } from './components/ExportPanel';
 import { ThemeToggle } from './components/ThemeToggle';
 import { FiltersPanel } from './components/FiltersPanel';
 import { cropRect, outputSize } from './frame';
-import { emptyAdjust } from '../../shared/filters.js';
 import { outDuration, playbackTarget, segmentId, segmentIndexAt, toOut as segToOut, toSrc as segToSrc } from './segments';
 import { AudioPanel, CensorPanel, EditPanel, TextPanel } from './components/Panels';
 import { Preview, type Tool } from './components/Preview';
 import { Timeline } from './components/Timeline';
-import type { BleepItem, CensorItem, EditSettings, Media, Project, Selection, TextItem } from './types';
+import type { BleepItem, CensorItem, EditSettings, Media, Project, Selection } from './types';
 import { clamp, uid } from './utils';
 import { usePreviewAudio } from './usePreviewAudio';
-
-const emptyProject = (duration = 0): Project => ({
-  edit: { segments: [{ id: segmentId(), start: 0, end: duration }], speed: 1, aspect: 'original', fit: 'crop', posX: 50, posY: 50 },
-  filter: { preset: 'none', intensity: 1, adjust: emptyAdjust() },
-  texts: [],
-  censors: [],
-  bleeps: [],
-  music: { volume: 0.6, offset: 0, end: null, speed: 1, loop: true, fadeOut: 2, delay: 0, until: null },
-  originalVolume: 1,
-  beepVolume: 0.3,
-  saturation: { enabled: false, level: 7, start: 0, end: duration },
-});
 
 type Tab = 'edit' | 'text' | 'filters' | 'censor' | 'audio' | 'export';
 const TABS: { id: Tab; label: string }[] = [
@@ -37,8 +26,17 @@ const TABS: { id: Tab; label: string }[] = [
 
 export function App() {
   const [video, setVideo] = useState<Media | null>(null);
+  return (
+    <>
+      <div hidden={Boolean(video)}><BatchWorkspace onEdit={setVideo} /></div>
+      {video && <Editor key={video.id} video={video} onBack={() => setVideo(null)} />}
+    </>
+  );
+}
+
+function Editor({ video, onBack }: { video: Media; onBack: () => void }) {
   const [music, setMusic] = useState<Media | null>(null);
-  const [project, setProject] = useState<Project>(emptyProject);
+  const [project, setProject] = useState<Project>(() => emptyProject(video.duration));
   const [selection, setSelection] = useState<Selection>(null);
   const [tab, setTab] = useState<Tab>('text');
   const [tool, setTool] = useState<Tool>('select');
@@ -216,28 +214,7 @@ export function App() {
   const addText = (text = 'Mon texte') => {
     // taille par défaut plus petite sur une image étroite (vertical)
     const size = project.edit.aspect === 'original' && video!.width >= video!.height ? 7 : 4;
-    const item: TextItem = {
-      id: uid(),
-      text,
-      x: 50,
-      y: 80,
-      size,
-      font: 'classic',
-      bold: true,
-      italic: false,
-      align: 'center',
-      outline: false,
-      outlineColor: '#000000',
-      background: 'none',
-      backgroundColor: '#000000',
-      backgroundOpacity: 0.6,
-      shadow: false,
-      rotation: 0,
-      skew: 0,
-      opacity: 1,
-      color: '#ffffff',
-      ...defaultRange(Math.max(3, duration)),
-    };
+    const item = newText(text, size, defaultRange(Math.max(3, duration)));
     patch({ texts: [...project.texts, item] });
     setSelection({ kind: 'text', id: item.id });
   };
@@ -278,8 +255,6 @@ export function App() {
     if (s) setTab(s.kind === 'text' ? 'text' : s.kind === 'segment' ? 'edit' : 'censor');
   };
 
-  if (!video) return <Welcome onVideo={(m) => (setVideo(m), setProject(emptyProject(m.duration)), setMusic(null))} />;
-
   const common = { project, duration, now: currentTime, selection, onSelect: select };
 
   return (
@@ -295,9 +270,9 @@ export function App() {
           <button
             type="button"
             className="ghost small"
-            onClick={() => confirm('Abandonner ce montage et changer de vidéo ?') && setVideo(null)}
+            onClick={() => confirm('Quitter ce montage et revenir au projet ?') && onBack()}
           >
-            Changer de vidéo
+            Retour au projet
           </button>
         </div>
       </header>
@@ -403,66 +378,6 @@ export function App() {
           {tab === 'export' && <ExportPanel video={video} music={music} project={project} />}
         </aside>
       </main>
-    </div>
-  );
-}
-
-function Welcome({ onVideo }: { onVideo: (m: Media) => void }) {
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [over, setOver] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const pick = async (file: File | undefined) => {
-    if (!file) return;
-    setError(null);
-    setProgress(0);
-    try {
-      const m = await uploadMedia(file, setProgress);
-      if (m.kind !== 'video') throw new Error("Ce fichier n'est pas une vidéo.");
-      onVideo(m);
-    } catch (e) {
-      setError((e as Error).message);
-      setProgress(null);
-    }
-  };
-
-  return (
-    <div className="welcome">
-      <ThemeToggle className="welcome-theme" />
-      <h1>🎬 Monteur Vidéo</h1>
-      <p className="muted">Ajoute une musique, des textes, floute ce qui doit l'être, et exporte une vidéo avec une nouvelle empreinte.</p>
-      <div
-        className={`dropzone ${over ? 'over' : ''}`}
-        onClick={() => progress === null && inputRef.current?.click()}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          pick(e.dataTransfer.files[0]);
-        }}
-      >
-        <input ref={inputRef} type="file" accept="video/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
-        {progress === null ? (
-          <>
-            <div className="drop-icon">⬆</div>
-            <strong>Glisse une vidéo ici</strong>
-            <span className="muted">ou clique pour choisir un fichier (MP4, MOV, WEBM… 2 Go max)</span>
-          </>
-        ) : (
-          <>
-            <strong>{progress < 1 ? `Envoi… ${Math.round(progress * 100)} %` : 'Analyse de la vidéo…'}</strong>
-            <div className="progress">
-              <div style={{ width: `${progress * 100}%` }} />
-            </div>
-          </>
-        )}
-      </div>
-      {error && <p className="error">{error}</p>}
     </div>
   );
 }

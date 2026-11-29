@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { downloadUrl, getJob, startRender } from '../api';
-import { cropRect, outputSize } from '../frame';
-import { ensureFonts, renderTextPng } from '../textRender';
+import { renderProjectTexts } from '../textRender';
 import type { Job, Media, Project } from '../types';
 
 function Hash({ label, value }: { label: string; value: string }) {
@@ -36,13 +35,7 @@ export function ExportPanel({ video, music, project }: { video: Media; music: Me
   const render = async () => {
     setError(null);
     try {
-      // Textes rendus en images à la taille de la vidéo finale : identiques à l'aperçu
-      const crop = cropRect(video.width, video.height, project.edit.aspect);
-      const frame = outputSize(crop.w, crop.h, project.edit.aspect);
-      await ensureFonts(project.texts);
-      const images = project.texts
-        .filter((t) => t.text.trim())
-        .map((t) => ({ image: renderTextPng(t, frame.width, frame.height), start: t.start, end: t.end }));
+      const images = await renderProjectTexts(video, project);
       setJob(await startRender(video.id, music?.id ?? null, project, images));
     } catch (e) {
       setError((e as Error).message);

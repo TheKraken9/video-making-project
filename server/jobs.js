@@ -15,15 +15,16 @@ export function createJobQueue({ outputDir, tmpRoot }) {
   async function runJob(job) {
     job.status = 'running';
     const tmpDir = path.join(tmpRoot, job.id);
-    await mkdir(tmpDir, { recursive: true });
     const fingerprintId = randomUUID();
     const outputPath = path.join(outputDir, `${job.id}.mp4`);
 
     try {
+      await mkdir(tmpDir, { recursive: true });
       const { args, files } = buildRenderArgs({
         project: job.project,
         video: job.video,
         music: job.music,
+        ending: job.ending,
         outputPath,
         tmpDir,
         fingerprintId,
@@ -40,7 +41,7 @@ export function createJobQueue({ outputDir, tmpRoot }) {
           buffer = lines.pop();
           for (const line of lines) {
             const m = /^out_time_(?:us|ms)=(\d+)/.exec(line);
-            if (m) job.progress = Math.min(0.99, Number(m[1]) / 1e6 / job.project.duration);
+            if (m) job.progress = Math.min(0.99, Number(m[1]) / 1e6 / (job.project.duration + (job.ending?.duration ?? 0)));
           }
         });
         child.stderr.on('data', (d) => {
@@ -79,7 +80,7 @@ export function createJobQueue({ outputDir, tmpRoot }) {
 
   return {
     /** @returns l'objet job */
-    enqueue({ project, video, music, sourceSha256 }) {
+    enqueue({ project, video, music, ending, sourceSha256 }) {
       const job = {
         id: randomUUID(),
         status: 'queued',
@@ -90,6 +91,7 @@ export function createJobQueue({ outputDir, tmpRoot }) {
         project,
         video,
         music,
+        ending,
         createdAt: Date.now(),
       };
       jobs.set(job.id, job);

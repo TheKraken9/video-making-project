@@ -4,23 +4,40 @@ import express from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createJobQueue, publicJob } from './jobs.js';
 import { probe, sha256File } from './media.js';
 import { ValidationError, validateProject } from './validate.js';
 
 const MAX_UPLOAD = 2 * 1024 ** 3; // 2 Go
-const MAX_AGE = 24 * 3600 * 1000; // fichiers conservés 24 h
+const MAX_AGE = 24 * 3600 * 1000; // médias temporaires et rendus
 
 export async function createApp({ dataDir, staticDir } = {}) {
   const uploadDir = path.join(dataDir, 'uploads');
   const outputDir = path.join(dataDir, 'outputs');
   const tmpRoot = path.join(dataDir, 'tmp');
-  await Promise.all([uploadDir, outputDir, tmpRoot].map((d) => mkdir(d, { recursive: true })));
+  const projectDir = path.join(dataDir, 'projects');
+  await Promise.all([uploadDir, outputDir, tmpRoot, projectDir].map((d) => mkdir(d, { recursive: true })));
 
   /** id -> { id, path, name, kind, probe, sha256 } */
   const media = new Map();
+  const projects = new Map();
+  for (const entry of await readdir(projectDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const folder = path.join(projectDir, entry.name);
+    const projectFile = path.join(folder, 'project.json');
+    if (!existsSync(projectFile)) continue;
+    const project = JSON.parse(await readFile(projectFile, 'utf8'));
+    projects.set(project.id, project);
+    for (const file of await readdir(folder)) {
+      if (file === 'project.json' || !file.endsWith('.json')) continue;
+      const item = JSON.parse(await readFile(path.join(folder, file), 'utf8'));
+      item.path = path.join(uploadDir, item.filename);
+      if (existsSync(item.path)) media.set(item.id, item);
+    }
+  }
+
   const jobs = createJobQueue({ outputDir, tmpRoot });
 
   const upload = multer({
@@ -34,26 +51,81 @@ export async function createApp({ dataDir, staticDir } = {}) {
   const app = express();
   app.use(express.json({ limit: '80mb' })); // les textes arrivent en images PNG
 
-  app.post('/api/media', upload.single('file'), async (req, res) => {
+  const publicMedia = (item) => ({
+    id: item.id, name: item.name, sha256: item.sha256, folder: item.folder, ...item.probe,
+  });
+
+  app.get('/api/projects', (_req, res) => res.json([...projects.values()]));
+
+  app.post('/api/projects', async (req, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    if (!name || name.length > 100) return res.status(400).json({ error: 'Indique un nom de projet (100 caractères max).' });
+    const project = { id: randomUUID(), name };
+    const folder = path.join(projectDir, project.id);
+    await mkdir(folder);
+    try {
+      await writeFile(path.join(folder, 'project.json.tmp'), JSON.stringify(project));
+      await rename(path.join(folder, 'project.json.tmp'), path.join(folder, 'project.json'));
+    } catch (err) {
+      await rm(folder, { recursive: true, force: true });
+      throw err;
+    }
+    projects.set(project.id, project);
+    res.status(201).json(project);
+  });
+
+  app.get('/api/projects/:id/media', (req, res) => {
+    if (!projects.has(req.params.id)) return res.status(404).json({ error: 'Projet introuvable.' });
+    res.json([...media.values()].filter((item) => item.projectId === req.params.id).map(publicMedia));
+  });
+
+  async function saveMedia(req, res) {
     if (!req.file) return res.status(400).json({ error: 'Aucun fichier reçu.' });
     try {
       const info = await probe(req.file.path);
       if (info.kind === 'unknown' || info.duration <= 0) throw new Error('Format non reconnu.');
+      const projectId = req.params.id;
+      const folder = req.params.folder;
+      if (folder && info.kind !== (folder === 'music' ? 'audio' : 'video')) {
+        throw new Error(folder === 'music' ? 'Un fichier audio est attendu.' : 'Une vidéo est attendue.');
+      }
       const item = {
         id: path.parse(req.file.filename).name,
         path: req.file.path,
+        filename: req.file.filename,
+        projectId,
+        folder,
         name: req.file.originalname,
         kind: info.kind,
         probe: info,
         sha256: await sha256File(req.file.path),
       };
+      if (projectId) {
+        const file = path.join(projectDir, projectId, `${item.id}.json`);
+        try {
+          await writeFile(file + '.tmp', JSON.stringify(item));
+          await rename(file + '.tmp', file);
+        } catch (err) {
+          await rm(file + '.tmp', { force: true });
+          throw err;
+        }
+      }
       media.set(item.id, item);
-      res.json({ id: item.id, name: item.name, kind: item.kind, sha256: item.sha256, ...info });
+      res.json(publicMedia(item));
     } catch (err) {
       await rm(req.file.path, { force: true });
       res.status(400).json({ error: `Fichier illisible : ${err.message}` });
     }
-  });
+  }
+
+  app.post('/api/media', upload.single('file'), saveMedia);
+  app.post('/api/projects/:id/media/:folder', (req, res, next) => {
+    if (!projects.has(req.params.id)) return res.status(404).json({ error: 'Projet introuvable.' });
+    if (!['sources', 'endings', 'music'].includes(req.params.folder)) {
+      return res.status(400).json({ error: 'Dossier inconnu.' });
+    }
+    next();
+  }, upload.single('file'), saveMedia);
 
   app.get('/api/media/:id', (req, res) => {
     const item = media.get(req.params.id);
@@ -69,11 +141,17 @@ export async function createApp({ dataDir, staticDir } = {}) {
       const musicId = req.body?.music?.id;
       const music = musicId ? media.get(musicId) : null;
       if (musicId && !music?.probe.hasAudio) throw new ValidationError('Musique introuvable, renvoie-la.');
+      const endingId = req.body?.endingId;
+      const ending = endingId ? media.get(endingId) : null;
+      if (endingId && (!video.projectId || ending?.folder !== 'endings' || ending.projectId !== video.projectId)) {
+        throw new ValidationError('Vidéo de fin introuvable dans ce projet.');
+      }
       const project = validateProject(req.body, video.probe.duration, music?.probe.duration);
       const job = jobs.enqueue({
         project,
         video: { path: video.path, ...video.probe },
         music: music && { path: music.path, duration: music.probe.duration },
+        ending: ending && { path: ending.path, ...ending.probe },
         sourceSha256: video.sha256,
       });
       res.status(202).json(publicJob(job));
@@ -81,6 +159,17 @@ export async function createApp({ dataDir, staticDir } = {}) {
       if (err instanceof ValidationError) return res.status(400).json({ error: err.message });
       throw err;
     }
+  });
+
+  app.post('/api/jobs/status', (req, res) => {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+      return res.status(400).json({ error: 'Liste de rendus invalide.' });
+    }
+    res.json(ids.map((id) => {
+      const job = jobs.get(id);
+      return job ? publicJob(job) : null;
+    }));
   });
 
   app.get('/api/jobs/:id', (req, res) => {
@@ -111,19 +200,24 @@ export async function createApp({ dataDir, staticDir } = {}) {
     await jobs.prune(MAX_AGE);
     const now = Date.now();
     for (const item of media.values()) {
+      if (item.projectId) continue;
       const s = await stat(item.path).catch(() => null);
       if (!s || now - s.mtimeMs > MAX_AGE) {
         await rm(item.path, { force: true });
         media.delete(item.id);
       }
     }
-    // Fichiers orphelins (redémarrage du serveur)
+  }
+
+  // Au démarrage uniquement pour éviter de supprimer un import en cours.
+  async function cleanupOrphans() {
     const known = new Set([...media.values()].map((m) => path.basename(m.path)));
     for (const f of await readdir(uploadDir)) if (!known.has(f)) await rm(path.join(uploadDir, f), { force: true });
   }
   const timer = setInterval(() => cleanup().catch(() => {}), 3600 * 1000);
   timer.unref();
   await cleanup();
+  await cleanupOrphans();
 
   return app;
 }

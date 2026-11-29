@@ -1,6 +1,7 @@
 // Rendu des textes : UNE seule fonction de dessin, utilisée pour l'aperçu
 // et pour l'export (image PNG envoyée au serveur). Ce qu'on voit = ce qu'on exporte.
-import type { TextItem } from './types';
+import { cropRect, outputSize } from './frame';
+import type { Media, Project, TextItem } from './types';
 
 export const FONTS: { id: string; label: string; stack: string }[] = [
   { id: 'classic', label: 'Classique', stack: '"DejaVu Sans", Verdana, Arial, sans-serif' },
@@ -117,4 +118,13 @@ export function anchorPosition(t: TextItem, frameW: number, frameH: number, col:
   const x = col === 0 ? hw + mx : col === 2 ? 100 - hw - mx : 50;
   const y = row === 0 ? hh + my : row === 2 ? 100 - hh - my : 50;
   return { x: Math.min(100, Math.max(0, x)), y: Math.min(100, Math.max(0, y)) };
+}
+
+export async function renderProjectTexts(video: Media, project: Project) {
+  const crop = cropRect(video.width, video.height, project.edit.aspect);
+  const frame = outputSize(crop.w, crop.h, project.edit.aspect);
+  await ensureFonts(project.texts);
+  return project.texts.filter((t) => t.text.trim()).map((t) => ({
+    image: renderTextPng(t, frame.width, frame.height), start: t.start, end: t.end,
+  }));
 }

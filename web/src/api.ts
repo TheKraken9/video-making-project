@@ -1,4 +1,4 @@
-import type { Job, Media, Project } from './types';
+import type { BatchProject, Job, Media, Project, ProjectFolder } from './types';
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -7,10 +7,10 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 /** Envoie un fichier avec suivi de progression (0..1). */
-export function uploadMedia(file: File, onProgress: (p: number) => void): Promise<Media> {
+export function uploadMedia(file: File, onProgress: (p: number) => void, target?: { projectId: string; folder: ProjectFolder }): Promise<Media> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/media');
+    xhr.open('POST', target ? `/api/projects/${target.projectId}/media/${target.folder}` : '/api/media');
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
       let body: any = {};
@@ -29,6 +29,22 @@ export function uploadMedia(file: File, onProgress: (p: number) => void): Promis
   });
 }
 
+export async function listProjects(): Promise<BatchProject[]> {
+  return json(await fetch('/api/projects'));
+}
+
+export async function createProject(name: string): Promise<BatchProject> {
+  return json(await fetch('/api/projects', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  }));
+}
+
+export async function listProjectMedia(id: string): Promise<Media[]> {
+  return json(await fetch(`/api/projects/${id}/media`));
+}
+
 export const mediaUrl = (id: string) => `/api/media/${id}`;
 export const downloadUrl = (jobId: string) => `/api/jobs/${jobId}/download`;
 
@@ -38,15 +54,24 @@ export async function startRender(
   musicId: string | null,
   project: Project,
   textImages: { image: string; start: number; end: number }[],
+  endingId?: string,
 ): Promise<Job> {
   const res = await fetch('/api/render', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ videoId, ...project, texts: textImages, music: { ...project.music, id: musicId } }),
+    body: JSON.stringify({ videoId, endingId, ...project, texts: textImages, music: { ...project.music, id: musicId } }),
   });
   return json<Job>(res);
 }
 
 export async function getJob(id: string): Promise<Job> {
   return json<Job>(await fetch(`/api/jobs/${id}`));
+}
+
+export async function getJobStatuses(ids: string[]): Promise<(Job | null)[]> {
+  return json(await fetch('/api/jobs/status', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  }));
 }

@@ -91,7 +91,7 @@ function censorFilters(region, index, input, video, lutFor) {
  * @param {string} p.fingerprintId identifiant unique inscrit dans les métadonnées
  * @returns {{args: string[], files: {path:string, content:string}[]}}
  */
-export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fingerprintId }) {
+export function buildRenderArgs({ project, video, music, ending, outputPath, tmpDir, fingerprintId }) {
   const D = project.duration; // durée de la vidéo finale
   const { speed, aspect, posX, posY, fit } = project.edit;
   const segments = project.edit.segments ?? [{ start: project.edit.trimStart, end: project.edit.trimEnd }];
@@ -112,6 +112,9 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
     args.push('-i', file);
     return (music ? 2 : 1) + i;
   });
+
+  const endingInput = 1 + Number(Boolean(music)) + textInputs.length;
+  if (ending) args.push('-i', ending.path);
 
   // Une table de couleurs (.cube) par niveau de saturation utilisé
   const luts = new Map();
@@ -276,9 +279,30 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
     );
   }
 
+  if (ending) {
+    const { width, height } = aspect === 'original'
+      ? { width: even(video.width), height: even(video.height) }
+      : frame;
+    const scale = `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2`;
+    const normalizeVideo = 'fps=30,setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS';
+    const audio = (input, duration, label) => {
+      const source = input ? `${input}aresample=48000,apad` : 'anullsrc=r=48000:cl=stereo';
+      graph.push(`${source},atrim=duration=${num(duration)},aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[${label}]`);
+    };
+    graph.push(`[vout]${normalizeVideo}[vmain]`);
+    graph.push(`[${endingInput}:v]${scale},pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,${normalizeVideo}[vend]`);
+    if (hasAudioOut || ending.hasAudio) {
+      audio(hasAudioOut ? '[aout]' : null, D, 'amain');
+      audio(ending.hasAudio ? `[${endingInput}:a]` : null, ending.duration, 'aend');
+      graph.push('[vmain][amain][vend][aend]concat=n=2:v=1:a=1[vfinal][afinal]');
+    } else {
+      graph.push('[vmain][vend]concat=n=2:v=1:a=0[vfinal]');
+    }
+  }
+
   // ---------- Sortie ----------
-  args.push('-filter_complex', graph.join(';'), '-map', '[vout]');
-  if (hasAudioOut) args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '192k');
+  args.push('-filter_complex', graph.join(';'), '-map', ending ? '[vfinal]' : '[vout]');
+  if (hasAudioOut || ending?.hasAudio) args.push('-map', ending ? '[afinal]' : '[aout]', '-c:a', 'aac', '-b:a', '192k');
   else args.push('-an');
 
   args.push(
@@ -288,7 +312,7 @@ export function buildRenderArgs({ project, video, music, outputPath, tmpDir, fin
     '-metadata', `comment=${fingerprintId}`,
     '-metadata', `creation_time=${new Date().toISOString()}`,
     '-movflags', '+faststart',
-    '-t', num(D),
+    '-t', num(D + (ending?.duration ?? 0)),
     outputPath,
   );
 

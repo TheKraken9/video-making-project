@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -265,6 +265,9 @@ describe('rendu réel avec FFmpeg', () => {
       '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
       '-c:v', 'libx264', '-c:a', 'aac', '-shortest', '-metadata', 'title=Original',
     ]);
+    gen(path.join(dir, 'ending.mp4'), [
+      '-f', 'lavfi', '-i', 'color=c=blue:s=120x240:r=15:d=1', '-c:v', 'libx264',
+    ]);
     gen(path.join(dir, 'music.mp3'), ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=1']);
     gen(path.join(dir, 'text.png'), ['-f', 'lavfi', '-i', 'color=c=red@0.5:s=1080x1920,format=rgba', '-frames:v', '1']);
     textPng = `data:image/png;base64,${readFileSync(path.join(dir, 'text.png')).toString('base64')}`;
@@ -279,10 +282,10 @@ describe('rendu réel avec FFmpeg', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const uploadFile = async (name) => {
+  const uploadFile = async (name, endpoint = '/api/media') => {
     const form = new FormData();
     form.append('file', new Blob([readFileSync(path.join(dir, name))]), name);
-    const res = await fetch(`${url}/api/media`, { method: 'POST', body: form });
+    const res = await fetch(`${url}${endpoint}`, { method: 'POST', body: form });
     assert.equal(res.status, 200);
     return res.json();
   };
@@ -326,7 +329,6 @@ describe('rendu réel avec FFmpeg', () => {
     const dl = await fetch(`${url}/api/jobs/${job.id}/download`);
     assert.equal(dl.status, 200);
     const out = path.join(dir, 'out.mp4');
-    const { writeFileSync } = await import('node:fs');
     writeFileSync(out, Buffer.from(await dl.arrayBuffer()));
     const info = await probe(out);
     assert.equal(info.hasAudio, true);
@@ -356,11 +358,62 @@ describe('rendu réel avec FFmpeg', () => {
     }
     assert.equal(job.status, 'done', job.error);
     const out = path.join(dir, 'out-blur.mp4');
-    const { writeFileSync } = await import('node:fs');
     writeFileSync(out, Buffer.from(await (await fetch(`${url}/api/jobs/${job.id}/download`)).arrayBuffer()));
     const info = await probe(out);
     assert.deepEqual([info.width, info.height], [1080, 1920]);
     assert.ok(Math.abs(info.duration - 2) < 0.15, `deux morceaux d'1 s recollés : ${info.duration}`);
+  });
+
+  test('conserve les dossiers du projet et raccorde une fin muette à une variante avec musique', async (t) => {
+    const post = (baseUrl, endpoint, body) => fetch(baseUrl + endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const response = await post(url, '/api/projects', { name: 'Lot de vidéos' });
+    assert.equal(response.status, 201);
+    const { id } = await response.json();
+    const endpoint = `/api/projects/${id}/media`;
+    const source = await uploadFile('in.mp4', endpoint + '/sources');
+    const ending = await uploadFile('ending.mp4', endpoint + '/endings');
+    const music = await uploadFile('music.mp3', endpoint + '/music');
+    const { id: otherId } = await (await post(url, '/api/projects', { name: 'Autre projet' })).json();
+    const otherSource = await uploadFile('in.mp4', `/api/projects/${otherId}/media/sources`);
+
+    const reloaded = (await createApp({ dataDir: path.join(dir, '.config', 'data') })).listen(0);
+    t.after(() => reloaded.close());
+    const baseUrl = `http://localhost:${reloaded.address().port}`;
+    const items = await (await fetch(baseUrl + endpoint)).json();
+    assert.deepEqual(new Map(items.map(({ id, folder }) => [id, folder])),
+      new Map([[source.id, 'sources'], [ending.id, 'endings'], [music.id, 'music']]));
+    assert.equal((await post(baseUrl, '/api/render', { videoId: otherSource.id, endingId: ending.id })).status, 400);
+
+    const render = await post(baseUrl, '/api/render', {
+      videoId: source.id,
+      endingId: ending.id,
+      music: { id: music.id },
+      filter: { preset: 'bw' },
+      texts: [{ image: textPng, start: 0, end: 3 }],
+    });
+    assert.equal(render.status, 202);
+    let job = await render.json();
+    for (let attempt = 0; attempt < 150 && ['queued', 'running'].includes(job.status); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      [job] = await (await post(baseUrl, '/api/jobs/status', { ids: [job.id] })).json();
+    }
+    assert.equal(job.status, 'done', job.error);
+    const output = path.join(dir, 'out-ending.mp4');
+    const download = await fetch(baseUrl + `/api/jobs/${job.id}/download`);
+    assert.equal(download.status, 200);
+    writeFileSync(output, Buffer.from(await download.arrayBuffer()));
+    const info = await probe(output);
+    assert.deepEqual([info.width, info.height, info.hasAudio], [640, 360, true]);
+    assert.ok(Math.abs(info.duration - 4) < 0.1, `durée ${info.duration}`);
+    const [red, green, blue] = execFileSync('ffmpeg', [
+      '-v', 'error', '-ss', '3.5', '-i', output, '-frames:v', '1',
+      '-vf', 'crop=2:2:(iw-2)/2:(ih-2)/2', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1',
+    ]);
+    assert.ok(blue > 200 && red < 20 && green < 20, 'la fin bleue suit la source en noir et blanc');
   });
 
   test('refuse un projet invalide', async () => {
