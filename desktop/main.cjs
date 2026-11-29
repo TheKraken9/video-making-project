@@ -1,8 +1,9 @@
 // Application de bureau (Electron) : le serveur tourne en local, dans l'application,
 // avec FFmpeg fourni. Rien à installer pour le client, aucune vidéo ne quitte l'ordinateur.
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { createUpdater, RELEASES_URL } = require('./updater.cjs');
 
 // Les binaires ne peuvent pas s'exécuter depuis l'archive app.asar : ils sont « dépaquetés » à côté.
 const unpacked = (p) => p.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
@@ -13,6 +14,29 @@ app.setPath('userData', path.join(app.getPath('appData'), 'Monteur Video'));
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let win = null;
+const updater = createUpdater(() => win);
+
+function buildMenu() {
+  const template = [
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { label: 'Fichier', submenu: [{ role: process.platform === 'darwin' ? 'close' : 'quit', label: 'Quitter' }] },
+    { label: 'Édition', submenu: [{ role: 'undo', label: 'Annuler' }, { role: 'redo', label: 'Rétablir' }, { type: 'separator' }, { role: 'cut', label: 'Couper' }, { role: 'copy', label: 'Copier' }, { role: 'paste', label: 'Coller' }, { role: 'selectAll', label: 'Tout sélectionner' }] },
+    { label: 'Affichage', submenu: [{ role: 'resetZoom', label: 'Taille réelle' }, { role: 'zoomIn', label: 'Zoom avant' }, { role: 'zoomOut', label: 'Zoom arrière' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Plein écran' }] },
+    {
+      label: 'Aide',
+      submenu: [
+        { label: 'Vérifier les mises à jour…', click: () => updater.check(true) },
+        { label: 'Page de téléchargement', click: () => shell.openExternal(RELEASES_URL) },
+        { type: 'separator' },
+        {
+          label: 'À propos de Monteur Vidéo',
+          click: () => dialog.showMessageBox(win, { type: 'info', title: 'À propos', message: `Monteur Vidéo ${app.getVersion()}`, detail: 'Montage vidéo local : textes, musique, filtres, censure.\nFFmpeg est distribué sous licence GPL.' }),
+        },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
 async function start() {
   process.env.FFMPEG_PATH ||= unpacked(require('ffmpeg-static'));
@@ -53,9 +77,16 @@ async function start() {
     if (!target.startsWith(url)) e.preventDefault();
   });
   await win.loadURL(url);
+
+  // Mises à jour : vérification peu après le démarrage, puis toutes les 6 heures
+  setTimeout(() => updater.check(false), 5000);
+  setInterval(() => updater.check(false), 6 * 3600 * 1000).unref();
 }
 
-app.whenReady().then(start).catch((err) => {
+app.whenReady().then(() => {
+  buildMenu();
+  return start();
+}).catch((err) => {
   dialog.showErrorBox('Monteur Vidéo', `Impossible de démarrer l'application :\n${err?.stack || err}`);
   app.quit();
 });

@@ -82,6 +82,33 @@ git push origin v0.1.0
 
 Les fichiers apparaissent alors dans les *Releases* du dépôt.
 
+### Mises à jour automatiques
+
+Une fois l'application installée chez le client, **tes modifications lui arrivent toutes seules** :
+
+1. Tu modifies le code et tu le pousses comme d'habitude.
+2. Quand tu veux livrer, tu publies une version (le dépôt doit être propre, tout est commité) :
+
+   ```bash
+   npm run release:patch
+   ```
+
+   Cette commande passe la version de `0.1.0` à `0.1.1`, crée le commit et le tag `v0.1.1`, puis pousse le tout.
+   Pour une version plus importante : `npm run release:minor` (0.2.0) ou `npm run release:major` (1.0.0).
+3. GitHub construit les installateurs (~10 min) et les publie dans les *Releases*.
+4. Chez le client, l'application vérifie au démarrage (puis toutes les 6 h) s'il existe une nouvelle version,
+   la télécharge en arrière-plan et propose **« Redémarrer maintenant »**. Sinon, elle s'installe à la fermeture.
+   Le menu *Aide → Vérifier les mises à jour* permet aussi de vérifier à la main.
+
+| Installation | Mise à jour |
+| --- | --- |
+| Windows, installateur `monteur-video-setup-x.y.z.exe` | automatique |
+| Linux, `monteur-video-x.y.z.AppImage` | automatique |
+| Windows, version portable | message « Nouvelle version disponible » + lien de téléchargement |
+| macOS (application non signée) | message « Nouvelle version disponible » + lien de téléchargement |
+
+Sur macOS, la mise à jour automatique exige une application signée et notarisée (compte Apple Developer, 99 $/an).
+
 **Construire soi-même** (sur le système visé : chaque système embarque son propre FFmpeg) :
 
 ```bash
