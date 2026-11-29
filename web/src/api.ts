@@ -1,0 +1,52 @@
+import type { Job, Media, Project } from './types';
+
+async function json<T>(res: Response): Promise<T> {
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Erreur ${res.status}`);
+  return body as T;
+}
+
+/** Envoie un fichier avec suivi de progression (0..1). */
+export function uploadMedia(file: File, onProgress: (p: number) => void): Promise<Media> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/media');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let body: any = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* réponse non JSON */
+      }
+      if (xhr.status === 200) resolve(body);
+      else reject(new Error(body.error || `Erreur ${xhr.status}`));
+    };
+    xhr.onerror = () => reject(new Error('Connexion au serveur impossible.'));
+    const form = new FormData();
+    form.append('file', file);
+    xhr.send(form);
+  });
+}
+
+export const mediaUrl = (id: string) => `/api/media/${id}`;
+export const downloadUrl = (jobId: string) => `/api/jobs/${jobId}/download`;
+
+/** Les textes sont envoyés sous forme d'images PNG (rendues par le navigateur). */
+export async function startRender(
+  videoId: string,
+  musicId: string | null,
+  project: Project,
+  textImages: { image: string; start: number; end: number }[],
+): Promise<Job> {
+  const res = await fetch('/api/render', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ videoId, ...project, texts: textImages, music: { ...project.music, id: musicId } }),
+  });
+  return json<Job>(res);
+}
+
+export async function getJob(id: string): Promise<Job> {
+  return json<Job>(await fetch(`/api/jobs/${id}`));
+}

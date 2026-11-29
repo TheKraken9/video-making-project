@@ -1,0 +1,73 @@
+# Construit l'application de bureau sur Windows (.exe), macOS (.dmg) et Linux (.AppImage).
+# Chaque système doit être construit sur lui-même : FFmpeg est téléchargé pour la machine qui compile.
+# Les installateurs sont disponibles dans l'onglet « Actions » (Artifacts) ;
+# pour une version publiée : créer un tag, ex. `git tag v0.1.0 && git push origin v0.1.0`.
+name: Application de bureau
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths:
+      - 'desktop/**'
+      - 'server/**'
+      - 'shared/**'
+      - 'web/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/desktop.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Tests (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          npm test
+
+      - name: Construction de l'interface
+        run: npm run build
+
+      - name: Installateur
+        run: npx electron-builder --publish never
+        env:
+          # pas de certificat de signature : installateurs non signés
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monteur-video-${{ runner.os }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
+          if-no-files-found: error
+
+      - name: Publication (tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
