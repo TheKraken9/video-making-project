@@ -1354,3 +1354,16 @@ select {
 .publication-picker button {
   margin-top: 8px;
 }
+
+.folder-create {
+  margin: 12px 0;
+}
+
+.project-media-files li {
+  display: block;
+  border-top: 1px solid var(--line);
+}
+
+.project-media-files li > label {
+  margin-top: 8px;
+}

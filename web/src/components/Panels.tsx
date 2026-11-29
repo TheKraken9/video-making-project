@@ -546,6 +546,7 @@ export function AudioPanel(props: {
   project: Project;
   video: Media;
   music: Media | null;
+  projectTracks: Media[];
   onMusic: (m: Media | null) => void;
   onChange: (patch: Partial<Project>) => void;
 }) {
@@ -580,6 +581,17 @@ export function AudioPanel(props: {
       )}
 
       <h3>Musique de fond</h3>
+      {props.projectTracks.length > 0 && (
+        <Field label="Musiques du projet">
+          <select value={props.projectTracks.some((track) => track.id === music?.id) ? music?.id : ''}
+            onChange={(event) => props.onMusic(props.projectTracks.find((track) => track.id === event.target.value) ?? null)}>
+            <option value="" disabled>Choisir une musique du projet</option>
+            {props.projectTracks.map((track) => <option key={track.id} value={track.id}>
+              {track.folderPath ? `${track.folderPath} / ${track.name}` : track.name}
+            </option>)}
+          </select>
+        </Field>
+      )}
       <input ref={inputRef} type="file" accept="audio/*,video/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
       {music ? (
         <div className="file-chip">

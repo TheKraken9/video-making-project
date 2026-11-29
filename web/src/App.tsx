@@ -25,16 +25,16 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 export function App() {
-  const [video, setVideo] = useState<Media | null>(null);
+  const [editing, setEditing] = useState<{ video: Media; tracks: Media[] } | null>(null);
   return (
     <>
-      <div hidden={Boolean(video)}><BatchWorkspace onEdit={setVideo} /></div>
-      {video && <Editor key={video.id} video={video} onBack={() => setVideo(null)} />}
+      <div hidden={Boolean(editing)}><BatchWorkspace onEdit={(video, tracks) => setEditing({ video, tracks })} /></div>
+      {editing && <Editor key={editing.video.id} {...editing} onBack={() => setEditing(null)} />}
     </>
   );
 }
 
-function Editor({ video, onBack }: { video: Media; onBack: () => void }) {
+function Editor({ video, tracks, onBack }: { video: Media; tracks: Media[]; onBack: () => void }) {
   const [music, setMusic] = useState<Media | null>(null);
   const [project, setProject] = useState<Project>(() => emptyProject(video.duration));
   const [selection, setSelection] = useState<Selection>(null);
@@ -374,7 +374,7 @@ function Editor({ video, onBack }: { video: Media; onBack: () => void }) {
               onChange={(f) => patch({ filter: { ...project.filter, ...f } })}
             />
           )}
-          {tab === 'audio' && <AudioPanel project={project} video={video} music={music} onMusic={setMusic} onChange={patch} />}
+          {tab === 'audio' && <AudioPanel project={project} video={video} music={music} projectTracks={tracks} onMusic={setMusic} onChange={patch} />}
           {tab === 'export' && <ExportPanel video={video} music={music} project={project} />}
         </aside>
       </main>

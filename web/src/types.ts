@@ -1,5 +1,10 @@
 export type ProjectFolder = 'sources' | 'endings' | 'music';
 
+export interface MediaFolder {
+  category: ProjectFolder;
+  path: string;
+}
+
 export interface BatchProject {
   id: string;
   name: string;
@@ -7,6 +12,7 @@ export interface BatchProject {
 
 export interface Media {
   folder?: ProjectFolder;
+  folderPath?: string;
   id: string;
   name: string;
   kind: 'video' | 'audio';

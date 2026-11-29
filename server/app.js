@@ -2,7 +2,7 @@
 
 import express from 'express';
 import multer from 'multer';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -12,6 +12,24 @@ import { ValidationError, validateProject } from './validate.js';
 
 const MAX_UPLOAD = 2 * 1024 ** 3; // 2 Go
 const MAX_AGE = 24 * 3600 * 1000; // médias temporaires et rendus
+
+const mediaCategories = ['sources', 'endings', 'music'];
+
+function validFolderPath(value) {
+  return typeof value === 'string' && value.length <= 1024 && (value === '' || value.split('/').every(
+    (name) => name.length <= 255 && name.trim() && name !== '.' && name !== '..' && !/[\\\u0000-\u001f]/.test(name),
+  ));
+}
+
+async function writeJson(file, value) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, JSON.stringify(value));
+    await rename(temp, file);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
 
 export async function createApp({ dataDir, staticDir } = {}) {
   const uploadDir = path.join(dataDir, 'uploads');
@@ -23,6 +41,9 @@ export async function createApp({ dataDir, staticDir } = {}) {
   /** id -> { id, path, name, kind, probe, sha256 } */
   const media = new Map();
   const projects = new Map();
+  const folders = new Map();
+  const folderKey = (projectId, category, folderPath) => JSON.stringify([projectId, category, folderPath]);
+  const findFolder = (projectId, category, folderPath) => folders.get(folderKey(projectId, category, folderPath));
   for (const entry of await readdir(projectDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const folder = path.join(projectDir, entry.name);
@@ -33,6 +54,10 @@ export async function createApp({ dataDir, staticDir } = {}) {
     for (const file of await readdir(folder)) {
       if (file === 'project.json' || !file.endsWith('.json')) continue;
       const item = JSON.parse(await readFile(path.join(folder, file), 'utf8'));
+      if (file.startsWith('folder-')) {
+        folders.set(folderKey(item.projectId, item.category, item.path), item);
+        continue;
+      }
       item.path = path.join(uploadDir, item.filename);
       if (existsSync(item.path)) media.set(item.id, item);
     }
@@ -52,7 +77,7 @@ export async function createApp({ dataDir, staticDir } = {}) {
   app.use(express.json({ limit: '80mb' })); // les textes arrivent en images PNG
 
   const publicMedia = (item) => ({
-    id: item.id, name: item.name, sha256: item.sha256, folder: item.folder, ...item.probe,
+    id: item.id, name: item.name, sha256: item.sha256, folder: item.folder, folderPath: item.projectId ? item.folderPath ?? '' : undefined, ...item.probe,
   });
 
   app.get('/api/projects', (_req, res) => res.json([...projects.values()]));
@@ -64,8 +89,7 @@ export async function createApp({ dataDir, staticDir } = {}) {
     const folder = path.join(projectDir, project.id);
     await mkdir(folder);
     try {
-      await writeFile(path.join(folder, 'project.json.tmp'), JSON.stringify(project));
-      await rename(path.join(folder, 'project.json.tmp'), path.join(folder, 'project.json'));
+      await writeJson(path.join(folder, 'project.json'), project);
     } catch (err) {
       await rm(folder, { recursive: true, force: true });
       throw err;
@@ -77,6 +101,49 @@ export async function createApp({ dataDir, staticDir } = {}) {
   app.get('/api/projects/:id/media', (req, res) => {
     if (!projects.has(req.params.id)) return res.status(404).json({ error: 'Projet introuvable.' });
     res.json([...media.values()].filter((item) => item.projectId === req.params.id).map(publicMedia));
+  });
+
+  app.get('/api/projects/:id/folders', (req, res) => {
+    if (!projects.has(req.params.id)) return res.status(404).json({ error: 'Projet introuvable.' });
+    res.json([...folders.values()].filter((item) => item.projectId === req.params.id));
+  });
+
+  app.post('/api/projects/:id/folders', async (req, res) => {
+    const projectId = req.params.id;
+    if (!projects.has(projectId)) return res.status(404).json({ error: 'Projet introuvable.' });
+    const { category, path: folderPath } = req.body ?? {};
+    if (!mediaCategories.includes(category) || !folderPath || !validFolderPath(folderPath)) {
+      return res.status(400).json({ error: 'Nom de dossier invalide.' });
+    }
+
+    let current = '';
+    const created = [];
+    for (const name of folderPath.split('/')) {
+      current = current ? `${current}/${name}` : name;
+      let folder = findFolder(projectId, category, current);
+      if (!folder) {
+        folder = { projectId, category, path: current };
+        const key = folderKey(projectId, category, current);
+        const suffix = createHash('sha256').update(key).digest('hex');
+        await writeJson(path.join(projectDir, projectId, `folder-${suffix}.json`), folder);
+        folders.set(key, folder);
+      }
+      created.push(folder);
+    }
+    res.json(created);
+  });
+
+  app.patch('/api/projects/:id/media/:mediaId', async (req, res) => {
+    const item = media.get(req.params.mediaId);
+    if (item?.projectId !== req.params.id) return res.status(404).json({ error: 'Média introuvable dans ce projet.' });
+    const folderPath = req.body?.folderPath;
+    if (!validFolderPath(folderPath) || (folderPath && !findFolder(item.projectId, item.folder, folderPath))) {
+      return res.status(400).json({ error: 'Dossier introuvable dans cette catégorie.' });
+    }
+    const updated = { ...item, folderPath };
+    await writeJson(path.join(projectDir, item.projectId, `${item.id}.json`), updated);
+    media.set(item.id, updated);
+    res.json(publicMedia(updated));
   });
 
   async function saveMedia(req, res) {
@@ -95,21 +162,13 @@ export async function createApp({ dataDir, staticDir } = {}) {
         filename: req.file.filename,
         projectId,
         folder,
+        folderPath: projectId ? req.query.path ?? '' : undefined,
         name: req.file.originalname,
         kind: info.kind,
         probe: info,
         sha256: await sha256File(req.file.path),
       };
-      if (projectId) {
-        const file = path.join(projectDir, projectId, `${item.id}.json`);
-        try {
-          await writeFile(file + '.tmp', JSON.stringify(item));
-          await rename(file + '.tmp', file);
-        } catch (err) {
-          await rm(file + '.tmp', { force: true });
-          throw err;
-        }
-      }
+      if (projectId) await writeJson(path.join(projectDir, projectId, `${item.id}.json`), item);
       media.set(item.id, item);
       res.json(publicMedia(item));
     } catch (err) {
@@ -121,8 +180,12 @@ export async function createApp({ dataDir, staticDir } = {}) {
   app.post('/api/media', upload.single('file'), saveMedia);
   app.post('/api/projects/:id/media/:folder', (req, res, next) => {
     if (!projects.has(req.params.id)) return res.status(404).json({ error: 'Projet introuvable.' });
-    if (!['sources', 'endings', 'music'].includes(req.params.folder)) {
+    if (!mediaCategories.includes(req.params.folder)) {
       return res.status(400).json({ error: 'Dossier inconnu.' });
+    }
+    const folderPath = req.query.path ?? '';
+    if (!validFolderPath(folderPath) || (folderPath && !findFolder(req.params.id, req.params.folder, folderPath))) {
+      return res.status(400).json({ error: 'Dossier introuvable dans cette catégorie.' });
     }
     next();
   }, upload.single('file'), saveMedia);

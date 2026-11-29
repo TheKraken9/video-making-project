@@ -1,4 +1,4 @@
-import type { BatchProject, Job, Media, Project, ProjectFolder } from './types';
+import type { BatchProject, Job, Media, MediaFolder, Project, ProjectFolder } from './types';
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -7,10 +7,10 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 /** Envoie un fichier avec suivi de progression (0..1). */
-export function uploadMedia(file: File, onProgress: (p: number) => void, target?: { projectId: string; folder: ProjectFolder }): Promise<Media> {
+export function uploadMedia(file: File, onProgress: (p: number) => void, target?: { projectId: string; folder: ProjectFolder; folderPath?: string }): Promise<Media> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', target ? `/api/projects/${target.projectId}/media/${target.folder}` : '/api/media');
+    xhr.open('POST', target ? `/api/projects/${target.projectId}/media/${target.folder}?path=${encodeURIComponent(target.folderPath ?? '')}` : '/api/media');
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
       let body: any = {};
@@ -43,6 +43,26 @@ export async function createProject(name: string): Promise<BatchProject> {
 
 export async function listProjectMedia(id: string): Promise<Media[]> {
   return json(await fetch(`/api/projects/${id}/media`));
+}
+
+export async function listMediaFolders(id: string): Promise<MediaFolder[]> {
+  return json(await fetch(`/api/projects/${id}/folders`));
+}
+
+export async function createMediaFolder(id: string, category: ProjectFolder, path: string): Promise<MediaFolder[]> {
+  return json(await fetch(`/api/projects/${id}/folders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ category, path }),
+  }));
+}
+
+export async function moveProjectMedia(id: string, mediaId: string, folderPath: string): Promise<Media> {
+  return json(await fetch(`/api/projects/${id}/media/${mediaId}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ folderPath }),
+  }));
 }
 
 export const mediaUrl = (id: string) => `/api/media/${id}`;

@@ -375,8 +375,24 @@ describe('rendu réel avec FFmpeg', () => {
     const { id } = await response.json();
     const endpoint = `/api/projects/${id}/media`;
     const source = await uploadFile('in.mp4', endpoint + '/sources');
-    const ending = await uploadFile('ending.mp4', endpoint + '/endings');
-    const music = await uploadFile('music.mp3', endpoint + '/music');
+    const folderEndpoint = `/api/projects/${id}/folders`;
+    const addFolder = (category, path) => post(url, folderEndpoint, { category, path });
+    const moveMedia = (mediaId, folderPath) => fetch(url + endpoint + '/' + mediaId, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ folderPath }),
+    });
+    assert.equal(source.folderPath, '');
+    assert.equal((await addFolder('sources', '../invalide')).status, 400);
+    const sourceFolders = await (await addFolder('sources', 'Série/Épisode')).json();
+    assert.deepEqual(sourceFolders.map(({ path }) => path), ['Série', 'Série/Épisode']);
+    assert.equal((await addFolder('music', 'Pistes')).status, 200);
+    assert.equal((await addFolder('endings', 'Fins')).status, 200);
+    assert.equal((await moveMedia(source.id, 'Pistes')).status, 400);
+    assert.equal((await moveMedia(source.id, 'Série/Épisode')).status, 200);
+    const ending = await uploadFile('ending.mp4', endpoint + '/endings?path=Fins');
+    const music = await uploadFile('music.mp3', endpoint + '/music?path=Pistes');
+    assert.equal((await moveMedia(music.id, '')).status, 200);
     const { id: otherId } = await (await post(url, '/api/projects', { name: 'Autre projet' })).json();
     const otherSource = await uploadFile('in.mp4', `/api/projects/${otherId}/media/sources`);
 
@@ -386,6 +402,10 @@ describe('rendu réel avec FFmpeg', () => {
     const items = await (await fetch(baseUrl + endpoint)).json();
     assert.deepEqual(new Map(items.map(({ id, folder }) => [id, folder])),
       new Map([[source.id, 'sources'], [ending.id, 'endings'], [music.id, 'music']]));
+    assert.deepEqual(new Map(items.map(({ id, folderPath }) => [id, folderPath])),
+      new Map([[source.id, 'Série/Épisode'], [ending.id, 'Fins'], [music.id, '']]));
+    const savedFolders = await (await fetch(baseUrl + folderEndpoint)).json();
+    assert.deepEqual(new Set(savedFolders.map(({ path }) => path)), new Set(['Série', 'Série/Épisode', 'Fins', 'Pistes']));
     assert.equal((await post(baseUrl, '/api/render', { videoId: otherSource.id, endingId: ending.id })).status, 400);
 
     const render = await post(baseUrl, '/api/render', {

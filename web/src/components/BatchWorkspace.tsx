@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { FILTER_PRESETS } from '../../../shared/filters.js';
-import { createProject, downloadUrl, getJobStatuses, listProjectMedia, listProjects, startRender, uploadMedia } from '../api';
+import { createMediaFolder, createProject, downloadUrl, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, startRender, uploadMedia } from '../api';
 import { emptyProject, newText } from '../projectDefaults';
 import { renderProjectTexts } from '../textRender';
-import type { BatchProject, Job, Media, ProjectFolder } from '../types';
+import type { BatchProject, Job, Media, MediaFolder, ProjectFolder } from '../types';
 import { ThemeToggle } from './ThemeToggle';
 
 const filters = FILTER_PRESETS.filter((preset) => preset.id !== 'none');
-const folders: { id: ProjectFolder; label: string; accept: string }[] = [
+const categories: { id: ProjectFolder; label: string; accept: string }[] = [
   { id: 'sources', label: 'Vidéos sources', accept: 'video/*' },
   { id: 'endings', label: 'Vidéos de fin', accept: 'video/*' },
   { id: 'music', label: 'Musiques', accept: 'audio/*' },
@@ -30,7 +30,7 @@ function shuffle<T>(items: T[]) {
   return copy;
 }
 
-export function BatchWorkspace({ onEdit }: { onEdit: (video: Media) => void }) {
+export function BatchWorkspace({ onEdit }: { onEdit: (video: Media, tracks: Media[]) => void }) {
   const [projects, setProjects] = useState<BatchProject[]>([]);
   const [active, setActive] = useState('');
   const [name, setName] = useState('');
@@ -96,7 +96,10 @@ export function BatchWorkspace({ onEdit }: { onEdit: (video: Media) => void }) {
   );
 }
 
-function ProjectBatch({ id, active, onEdit }: { id: string; active: boolean; onEdit: (video: Media) => void }) {
+function ProjectBatch({ id, active, onEdit }: { id: string; active: boolean; onEdit: (video: Media, tracks: Media[]) => void }) {
+  const [mediaFolders, setMediaFolders] = useState<MediaFolder[]>([]);
+  const [openFolders, setOpenFolders] = useState<Partial<Record<ProjectFolder, string>>>({});
+  const [folderName, setFolderName] = useState<Partial<Record<ProjectFolder, string>>>({});
   const [media, setMedia] = useState<Media[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [count, setCount] = useState('5');
@@ -119,8 +122,9 @@ function ProjectBatch({ id, active, onEdit }: { id: string; active: boolean; onE
   useEffect(() => {
     if (!active || media) return;
     let current = true;
-    listProjectMedia(id).then((items) => {
+    Promise.all([listProjectMedia(id), listMediaFolders(id)]).then(([items, paths]) => {
       if (!current) return;
+      setMediaFolders(paths);
       setMedia(items);
       setSelected(items.filter((item) => item.folder === 'sources').map((item) => item.id));
     }).catch((e: Error) => {
@@ -154,14 +158,64 @@ function ProjectBatch({ id, active, onEdit }: { id: string; active: boolean; onE
     return () => { current = false; window.clearTimeout(timer); };
   }, [results, running, submitting]);
 
-  async function importFiles(files: File[], folder: ProjectFolder) {
+  async function ensureFolder(category: ProjectFolder, path: string) {
+    const created = await createMediaFolder(id, category, path);
+    setMediaFolders((previous) => [
+      ...previous.filter((item) => !created.some((folder) => folder.category === item.category && folder.path === item.path)),
+      ...created,
+    ]);
+  }
+
+  async function addFolder(category: ProjectFolder, parent: string) {
+    const name = folderName[category]?.trim();
+    if (!name || /[\\/]/.test(name)) {
+      setErrors(['Donne un nom de dossier sans barre oblique.']);
+      return;
+    }
+    const path = parent ? `${parent}/${name}` : name;
+    setImporting('Création du dossier…');
+    setErrors([]);
+    try {
+      await ensureFolder(category, path);
+      setOpenFolders((previous) => ({ ...previous, [category]: path }));
+      setFolderName((previous) => ({ ...previous, [category]: '' }));
+    } catch (e) {
+      setErrors([(e as Error).message]);
+    } finally {
+      setImporting('');
+    }
+  }
+
+  async function moveFile(item: Media, destination: string) {
+    setImporting('Déplacement du fichier…');
+    setErrors([]);
+    try {
+      const updated = await moveProjectMedia(id, item.id, destination);
+      setMedia((items) => items?.map((media) => media.id === item.id ? updated : media) ?? null);
+    } catch (e) {
+      setErrors([(e as Error).message]);
+    } finally {
+      setImporting('');
+    }
+  }
+
+  async function importFiles(files: File[], folder: ProjectFolder, destination: string, directory: boolean) {
     setErrors([]);
     const failures: string[] = [];
+    const created = new Set<string>();
+    let importedRoot: string | undefined;
     for (const [index, file] of files.entries()) {
       const label = `Import ${index + 1}/${files.length} · ${file.name}`;
       setImporting(label);
       try {
-        const item = await uploadMedia(file, (p) => setImporting(`${label} · ${Math.round(p * 100)} %`), { projectId: id, folder });
+        const directories = directory ? file.webkitRelativePath.split('/').slice(0, -1) : [];
+        const folderPath = [destination, ...directories].filter(Boolean).join('/');
+        if (directories.length && !created.has(folderPath)) {
+          await ensureFolder(folder, folderPath);
+          created.add(folderPath);
+          importedRoot ??= [destination, directories[0]].filter(Boolean).join('/');
+        }
+        const item = await uploadMedia(file, (p) => setImporting(`${label} · ${Math.round(p * 100)} %`), { projectId: id, folder, folderPath });
         setMedia((items) => [...(items ?? []), item]);
         if (folder === 'sources') setSelected((ids) => [...ids, item.id]);
       } catch (e) {
@@ -170,6 +224,7 @@ function ProjectBatch({ id, active, onEdit }: { id: string; active: boolean; onE
     }
     setImporting('');
     setErrors(failures);
+    if (importedRoot) setOpenFolders((previous) => ({ ...previous, [folder]: importedRoot }));
   }
 
   async function generate() {
@@ -211,30 +266,72 @@ function ProjectBatch({ id, active, onEdit }: { id: string; active: boolean; onE
   return (
     <>
       <div className="batch-folders">
-        {folders.map((folder) => {
-          const items = media.filter((item) => item.folder === folder.id);
+        {categories.map((category) => {
+          const paths = mediaFolders.filter((folder) => folder.category === category.id)
+            .map((folder) => folder.path).sort((left, right) => left.localeCompare(right, 'fr'));
+          const opened = openFolders[category.id];
+          const destination = opened ?? '';
+          const items = media.filter((item) => item.folder === category.id &&
+            (opened === undefined || (item.folderPath ?? '') === opened));
+          const folderOptions = <>
+            <option value="">Racine (sans dossier)</option>
+            {paths.map((path) => <option key={path} value={path}>{path}</option>)}
+          </>;
           return (
-            <section className="batch-card" key={folder.id}>
-              <h2>{folder.label}</h2>
+            <section className="batch-card" key={category.id}>
+              <h2>{category.label}</h2>
+              <label>Dossier ouvert
+                <select value={opened ?? '/'} disabled={busy} onChange={(event) => {
+                  const path = event.target.value;
+                  setOpenFolders((previous) => ({ ...previous, [category.id]: path === '/' ? undefined : path }));
+                }}>
+                  <option value="/">Tous les dossiers</option>
+                  {folderOptions}
+                </select>
+              </label>
+              <form className="batch-row folder-create" onSubmit={(event) => { event.preventDefault(); void addFolder(category.id, destination); }}>
+                <label>Nom du nouveau dossier
+                  <input value={folderName[category.id] ?? ''} maxLength={255} disabled={busy}
+                    onChange={(event) => setFolderName((previous) => ({ ...previous, [category.id]: event.target.value }))} />
+                </label>
+                <button disabled={busy || !folderName[category.id]?.trim()}>Créer le dossier</button>
+              </form>
+              <p className="muted">Destination des imports · {destination || 'Racine'}</p>
               <label className="batch-upload">Importer des fichiers
-                <input type="file" multiple accept={folder.accept} disabled={busy} onChange={(e) => {
-                  const files = Array.from(e.currentTarget.files ?? []);
-                  e.currentTarget.value = '';
-                  if (files.length) void importFiles(files, folder.id);
+                <input type="file" multiple accept={category.accept} disabled={busy} onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = '';
+                  if (files.length) void importFiles(files, category.id, destination, false);
                 }} />
               </label>
-              {folder.id === 'sources' && items.length > 0 && <div className="batch-row">
-                <button disabled={busy} onClick={() => setSelected(items.map((item) => item.id))}>Tout sélectionner</button>
-                <button disabled={busy} onClick={() => setSelected([])}>Désélectionner</button>
+              <label className="batch-upload">Importer un dossier
+                <input type="file" {...{ webkitdirectory: '' }} multiple disabled={busy} onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = '';
+                  if (files.length) void importFiles(files, category.id, destination, true);
+                }} />
+              </label>
+              {category.id === 'sources' && items.length > 0 && <div className="batch-row">
+                <button disabled={busy} onClick={() => setSelected((ids) => [...new Set([...ids, ...items.map((item) => item.id)])])}>Sélectionner les vidéos affichées</button>
+                <button disabled={busy} onClick={() => setSelected((ids) => ids.filter((id) => !items.some((item) => item.id === id)))}>Désélectionner les vidéos affichées</button>
               </div>}
-              <ul className="batch-files">
+              <ul className="batch-files project-media-files">
                 {items.map((item) => (
                   <li key={item.id}>
-                    {folder.id === 'sources' ? <>
-                      <label><input type="checkbox" checked={selected.includes(item.id)} disabled={busy}
-                        onChange={(e) => setSelected(e.target.checked ? [...selected, item.id] : selected.filter((value) => value !== item.id))} /> {item.name}</label>
-                      <button onClick={() => onEdit(item)}>Monter</button>
-                    </> : item.name}
+                    <div className="batch-row">
+                      {category.id === 'sources' ? <>
+                        <label><input type="checkbox" checked={selected.includes(item.id)} disabled={busy}
+                          onChange={(event) => setSelected(event.target.checked ? [...selected, item.id] : selected.filter((value) => value !== item.id))} /> {item.name}</label>
+                        <button type="button" onClick={() => onEdit(item, tracks)}>Monter</button>
+                      </> : <span>{item.name}</span>}
+                    </div>
+                    <label>Déplacer le fichier
+                      <select value={item.folderPath ?? ''} disabled={busy}
+                        aria-label={`Déplacer ${item.name}`}
+                        onChange={(event) => void moveFile(item, event.target.value)}>
+                        {folderOptions}
+                      </select>
+                    </label>
                   </li>
                 ))}
               </ul>
@@ -246,6 +343,7 @@ function ProjectBatch({ id, active, onEdit }: { id: string; active: boolean; onE
       {errors.length > 0 && <ul className="error" role="alert">{errors.map((message, index) => <li key={index}>{message}</li>)}</ul>}
       <section className="batch-card">
         <h2>Générer les variantes</h2>
+        <p className="muted">{selected.length} source(s) sélectionnée(s) · {tracks.length} musique(s) · {endings.length} vidéo(s) de fin dans le projet</p>
         <label>Nombre de variantes par vidéo
           <input type="number" min={1} max={filters.length} value={count} disabled={busy} onChange={(e) => setCount(e.target.value)} />
         </label>
