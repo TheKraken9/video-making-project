@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mediaUrl, uploadMedia } from './api';
 import { ExportPanel } from './components/ExportPanel';
+import { ThemeToggle } from './components/ThemeToggle';
 import { FiltersPanel } from './components/FiltersPanel';
 import { cropRect, outputSize } from './frame';
 import { emptyAdjust } from '../../shared/filters.js';
@@ -290,6 +291,7 @@ export function App() {
           <span className="muted">
             {video.width}×{video.height}
           </span>
+          <ThemeToggle />
           <button
             type="button"
             className="ghost small"
@@ -427,6 +429,7 @@ function Welcome({ onVideo }: { onVideo: (m: Media) => void }) {
 
   return (
     <div className="welcome">
+      <ThemeToggle className="welcome-theme" />
       <h1>🎬 Monteur Vidéo</h1>
       <p className="muted">Ajoute une musique, des textes, floute ce qui doit l'être, et exporte une vidéo avec une nouvelle empreinte.</p>
       <div
