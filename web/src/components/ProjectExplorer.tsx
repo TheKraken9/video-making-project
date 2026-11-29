@@ -161,9 +161,9 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
                 <th scope="col">Actions</th>
               </tr></thead>
               <tbody>
-                {children.map((path) => <tr key={path}>
-                  <td><button type="button" className="ghost explorer-name" disabled={busy} onClick={() => navigate(path)}>
-                    <span className="explorer-folder-icon" aria-hidden="true" />{folderName(path)}
+                {children.map((path) => <tr key={path} className="explorer-folder-row">
+                  <td><button type="button" className="explorer-name" disabled={busy} onClick={() => navigate(path)}>
+                    <span className="explorer-folder-icon" aria-hidden="true" /><span>{folderName(path)}</span>
                   </button></td>
                   <td>Dossier</td><td>—</td><td />
                 </tr>)}

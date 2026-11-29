@@ -24,6 +24,11 @@
   color-scheme: dark;
   font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 14px;
+  --font-caption: 0.857rem;
+  --font-compact: 0.929rem;
+  --font-body: 1rem;
+  --font-item: 1.071rem;
+  --font-section: 1.214rem;
   color: var(--text);
   background: var(--bg);
 }
@@ -137,7 +142,9 @@ button:disabled {
 }
 button:focus-visible,
 input:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+select:focus-visible,
+a[href]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -153,6 +160,9 @@ textarea:focus-visible {
 }
 .ghost {
   background: transparent;
+  border-color: transparent;
+}
+.ghost:hover:not(:disabled) {
   border-color: transparent;
 }
 .small {
@@ -1295,7 +1305,8 @@ select {
 
 .batch-card h2 {
   margin: 0 0 12px;
-  font-size: 1.1rem;
+  font-size: var(--font-section);
+  line-height: 1.3;
 }
 
 .batch-card label {
@@ -1414,6 +1425,7 @@ select {
   color: var(--text);
   background: var(--panel-2);
 }
+.studio-nav button:hover:not(:disabled) { border-color: transparent; }
 .studio-nav button[aria-current='page'] {
   font-weight: 650;
   box-shadow: inset 2px 0 var(--accent);
@@ -1624,14 +1636,27 @@ select {
 }
 .explorer-table th {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-compact);
+  font-weight: 600;
   white-space: nowrap;
 }
+.explorer-table td {
+  font-size: var(--font-body);
+  line-height: 1.4;
+}
+.explorer-table td:nth-child(2),
+.explorer-table td:nth-child(3) {
+  color: var(--muted);
+  font-size: var(--font-compact);
+  white-space: nowrap;
+}
+.explorer-table td:nth-child(3) { font-variant-numeric: tabular-nums; }
 .explorer-table td:first-child {
   width: 100%;
   overflow-wrap: anywhere;
 }
-.explorer-table tr:hover td {
+.explorer-table tbody tr:hover td,
+.explorer-table tbody tr:has(:focus-visible) td {
   background: var(--panel-2);
 }
 .explorer-name {
@@ -1640,9 +1665,19 @@ select {
   gap: 8px;
   text-align: start;
 }
-button.explorer-name {
-  padding: 4px 0;
+.explorer-folder-row td:first-child { padding: 0; }
+button.explorer-name,
+button.explorer-name:hover:not(:disabled) {
+  width: 100%;
+  min-height: 42px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 550;
 }
+button.explorer-name:focus-visible { outline-offset: -3px; }
 .explorer-file-actions {
   flex-wrap: nowrap;
   width: max-content;
@@ -1703,8 +1738,12 @@ button.explorer-name {
   flex-wrap: wrap;
   gap: 8px;
 }
-.variant-section-heading h2, .variant-card h3 {
-  margin: 0;
+.variant-section-heading h2, .variant-card h3 { margin: 0; }
+.variant-card h3 {
+  color: var(--text);
+  font-size: var(--font-item);
+  letter-spacing: normal;
+  text-transform: none;
 }
 .variant-group {
   margin-top: 14px;
@@ -1735,9 +1774,7 @@ button.explorer-name {
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.variant-card dl {
-  font-size: 12px;
-}
+.variant-card dl { font-size: var(--font-compact); line-height: 1.4; }
 .variant-card dl div {
   display: grid;
   grid-template-columns: 90px 1fr;
@@ -1952,6 +1989,10 @@ button.explorer-name {
   background: transparent;
   text-align: start;
 }
+.history-nav button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--hover-bg);
+}
 .history-nav button[aria-current] {
   background: var(--hover-bg);
   box-shadow: inset 2px 0 var(--accent);
@@ -1975,7 +2016,7 @@ button.explorer-name {
   font-weight: 700;
 }
 .archive-source-title { min-width: 0; overflow-wrap: anywhere; }
-.archive-source h3 { color: var(--text); margin: 0 0 4px; text-transform: none; letter-spacing: normal; font-size: 14px; }
+.archive-source h3 { color: var(--text); margin: 0 0 4px; text-transform: none; letter-spacing: normal; font-size: var(--font-item); line-height: 1.35; }
 .archive-source ul { list-style: none; padding: 0; margin: 0; }
 .archive-source li { justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .archive-file-actions { flex-shrink: 0; gap: 6px; }
@@ -2017,4 +2058,21 @@ button.explorer-name {
 }
 @media (max-width: 760px) {
   .generation-settings { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* La timeline garde ses repères compacts pour laisser de la place à la vidéo. */
+.sidebar .panel h3 {
+  font-size: var(--font-body);
+  letter-spacing: normal;
+  text-transform: none;
+  font-weight: 650;
+}
+.sidebar .panel .field-label { font-size: var(--font-compact); line-height: 1.4; }
+.tabs button { font-size: var(--font-compact); }
+.tabs button:hover:not(:disabled) { background: var(--panel-2); }
+.explorer-status, .hint { font-size: var(--font-caption); }
+.project-dialog-body label { font-size: var(--font-body); line-height: 1.4; }
+.variant-group summary:hover, .archive-source li:hover { background: var(--hover-bg); }
+@media (prefers-reduced-motion: reduce) {
+  button, .button { transition: none; }
 }
