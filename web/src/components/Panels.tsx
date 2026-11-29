@@ -1,3 +1,4 @@
+import { PublicationPicker } from './PublicationPicker';
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { uploadMedia } from '../api';
 import type { BleepItem, CensorItem, EditSettings, Media, Project, SaturationSettings, Selection, TextItem } from '../types';
@@ -378,14 +379,14 @@ export function TextPanel(props: Common & {
   onDelete: (id: string) => void;
 }) {
   const { project, duration, now, selection } = props;
+  const pickText = (text: string) => selection?.kind === 'text' ? props.onUpdate(selection.id, { text }) : props.onAdd(text);
   return (
     <div className="panel">
       <button type="button" className="primary block" onClick={() => props.onAdd()}>
         + Ajouter un texte
       </button>
-      <PhrasePicker
-        onPick={(text) => (selection?.kind === 'text' ? props.onUpdate(selection.id, { text }) : props.onAdd(text))}
-      />
+      <PhrasePicker onPick={pickText} />
+      <PublicationPicker onPick={pickText} />
       {project.texts.length === 0 && (
         <p className="empty">Ajoute un texte : déplace-le sur la vidéo, agrandis-le avec la poignée ⤡, fais-le pivoter avec ⟳.</p>
       )}

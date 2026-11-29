@@ -167,3 +167,31 @@ test/               tests node:test
 - Les textes sont dessinés par le navigateur et envoyés en images PNG transparentes : l'export est identique à l'aperçu (polices, rotation, emojis).
 - Les zones de censure sont fixes (pas de suivi automatique d'un visage en mouvement) : pour un sujet qui bouge, on enchaîne plusieurs zones sur des plages de temps successives.
 - Un seul rendu à la fois ; les autres attendent dans la file.
+
+### Banques de publications JSON
+
+Dans l’onglet **Textes**, importe un ou plusieurs fichiers JSON sous **Banques
+combinatoires JSON**. Un objet de tableaux forme une banque. Un objet de banques
+nommées permet de proposer plusieurs formats dans un même fichier. Chaque
+combinaison choisit un fragment par catégorie. En l’absence de modèle, les
+fragments sont joints par des espaces dans l’ordre des catégories.
+
+Pour conserver une mise en forme spécifique, déclare `categories` et un modèle
+`template` qui référence chaque catégorie avec `{{nom}}` :
+
+```json
+{
+  "Vidéo": {
+    "categories": {
+      "intros": ["Une idée à tester", "Prêt à commencer ?"],
+      "ligne": ["Filmer en lumière naturelle", "Choisir un fond uni"]
+    },
+    "template": "{{intros}}\n\n> {{ligne}}"
+  }
+}
+```
+
+Choisis le parcours aléatoire ou séquentiel avant la première génération.
+L’insertion et l’export partagent le parcours de chaque banque pendant la
+session. Le fichier TXT exporté contient une publication par ligne. Les retours
+à la ligne internes sont encodés en `\n`, comme dans l’import TXT existant.

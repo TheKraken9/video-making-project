@@ -1339,3 +1339,18 @@ select {
   display: block;
   color: var(--muted);
 }
+
+.publication-picker {
+  min-width: 0;
+  margin-inline: 0;
+}
+
+.publication-picker :is(input, select) {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.publication-picker button {
+  margin-top: 8px;
+}
