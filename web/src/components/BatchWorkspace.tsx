@@ -3,15 +3,10 @@ import { FILTER_PRESETS } from '../../../shared/filters.js';
 import { createMediaFolder, createProject, downloadUrl, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, startRender, uploadMedia } from '../api';
 import { emptyProject, newText } from '../projectDefaults';
 import { renderProjectTexts } from '../textRender';
+import { ProjectExplorer, mediaCategories, type ExplorerLocation } from './ProjectExplorer';
 import type { BatchProject, Job, Media, MediaFolder, ProjectFolder } from '../types';
 
 const filters = FILTER_PRESETS.filter((preset) => preset.id !== 'none');
-const categories: { id: ProjectFolder; label: string; accept: string }[] = [
-  { id: 'sources', label: 'Vidéos sources', accept: 'video/*' },
-  { id: 'endings', label: 'Vidéos de fin', accept: 'video/*' },
-  { id: 'music', label: 'Musiques', accept: 'audio/*' },
-];
-
 interface Result {
   video: Media;
   ending?: Media;
@@ -84,7 +79,7 @@ export function BatchWorkspace({ onEdit, importMode, onCloseImport }: ProjectImp
         <h2>Ouvrir ou créer un projet</h2>
         <form className="batch-row" onSubmit={(e) => { e.preventDefault(); void create(); }}>
           <label>Nom du nouveau projet
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
           </label>
           <button className="primary" disabled={busy || !name.trim()}>Créer le projet</button>
           {projects.length > 0 && <label>Projet ouvert
@@ -114,8 +109,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
   const [importCategory, setImportCategory] = useState<ProjectFolder>('sources');
   const [importDestination, setImportDestination] = useState('');
   const [mediaFolders, setMediaFolders] = useState<MediaFolder[]>([]);
-  const [openFolders, setOpenFolders] = useState<Partial<Record<ProjectFolder, string>>>({});
-  const [folderName, setFolderName] = useState<Partial<Record<ProjectFolder, string>>>({});
+  const [location, setLocation] = useState<ExplorerLocation>({ category: 'sources', path: '' });
   const [media, setMedia] = useState<Media[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [count, setCount] = useState('5');
@@ -182,21 +176,22 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
     ]);
   }
 
-  async function addFolder(category: ProjectFolder, parent: string) {
-    const name = folderName[category]?.trim();
+  async function addFolder(value: string) {
+    const { category, path: parent } = location;
+    const name = value.trim();
     if (!name || /[\\/]/.test(name)) {
       setErrors(['Donne un nom de dossier sans barre oblique.']);
-      return;
+      return false;
     }
     const path = parent ? `${parent}/${name}` : name;
     setImporting('Création du dossier…');
     setErrors([]);
     try {
       await ensureFolder(category, path);
-      setOpenFolders((previous) => ({ ...previous, [category]: path }));
-      setFolderName((previous) => ({ ...previous, [category]: '' }));
+      return true;
     } catch (e) {
       setErrors([(e as Error).message]);
+      return false;
     } finally {
       setImporting('');
     }
@@ -240,7 +235,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
     }
     setImporting('');
     setErrors(failures);
-    if (importedRoot) setOpenFolders((previous) => ({ ...previous, [folder]: importedRoot }));
+    setLocation({ category: folder, path: importedRoot ?? destination });
   }
 
   async function generate() {
@@ -292,7 +287,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
               setImportCategory(event.target.value as ProjectFolder);
               setImportDestination('');
             }}>
-              {categories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
+              {mediaCategories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
             </select>
           </label>
           <label>Destination
@@ -305,7 +300,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
           </label>
           <label>{importMode === 'files' ? 'Choisir les fichiers' : 'Choisir le dossier'}
             <input key={importMode} type="file" multiple disabled={busy}
-              {...(importMode === 'directory' ? { webkitdirectory: '' } : { accept: categories.find((category) => category.id === importCategory)?.accept })}
+              {...(importMode === 'directory' ? { webkitdirectory: '' } : { accept: mediaCategories.find((category) => category.id === importCategory)?.accept })}
               onChange={(event) => {
                 const files = Array.from(event.currentTarget.files ?? []);
                 event.currentTarget.value = '';
@@ -314,80 +309,14 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
           </label>
         </div>
       </section>}
-      <div className="batch-folders">
-        {categories.map((category) => {
-          const paths = mediaFolders.filter((folder) => folder.category === category.id)
-            .map((folder) => folder.path).sort((left, right) => left.localeCompare(right, 'fr'));
-          const opened = openFolders[category.id];
-          const destination = opened ?? '';
-          const items = media.filter((item) => item.folder === category.id &&
-            (opened === undefined || (item.folderPath ?? '') === opened));
-          const folderOptions = <>
-            <option value="">Racine (sans dossier)</option>
-            {paths.map((path) => <option key={path} value={path}>{path}</option>)}
-          </>;
-          return (
-            <section className="batch-card" key={category.id}>
-              <h2>{category.label}</h2>
-              <label>Dossier ouvert
-                <select value={opened ?? '/'} disabled={busy} onChange={(event) => {
-                  const path = event.target.value;
-                  setOpenFolders((previous) => ({ ...previous, [category.id]: path === '/' ? undefined : path }));
-                }}>
-                  <option value="/">Tous les dossiers</option>
-                  {folderOptions}
-                </select>
-              </label>
-              <form className="batch-row folder-create" onSubmit={(event) => { event.preventDefault(); void addFolder(category.id, destination); }}>
-                <label>Nom du nouveau dossier
-                  <input value={folderName[category.id] ?? ''} maxLength={255} disabled={busy}
-                    onChange={(event) => setFolderName((previous) => ({ ...previous, [category.id]: event.target.value }))} />
-                </label>
-                <button disabled={busy || !folderName[category.id]?.trim()}>Créer le dossier</button>
-              </form>
-              <p className="muted">Destination des imports · {destination || 'Racine'}</p>
-              <label className="batch-upload">Importer des fichiers
-                <input type="file" multiple accept={category.accept} disabled={busy} onChange={(event) => {
-                  const files = Array.from(event.currentTarget.files ?? []);
-                  event.currentTarget.value = '';
-                  if (files.length) void importFiles(files, category.id, destination, false);
-                }} />
-              </label>
-              <label className="batch-upload">Importer un dossier
-                <input type="file" {...{ webkitdirectory: '' }} multiple disabled={busy} onChange={(event) => {
-                  const files = Array.from(event.currentTarget.files ?? []);
-                  event.currentTarget.value = '';
-                  if (files.length) void importFiles(files, category.id, destination, true);
-                }} />
-              </label>
-              {category.id === 'sources' && items.length > 0 && <div className="batch-row">
-                <button disabled={busy} onClick={() => setSelected((ids) => [...new Set([...ids, ...items.map((item) => item.id)])])}>Sélectionner les vidéos affichées</button>
-                <button disabled={busy} onClick={() => setSelected((ids) => ids.filter((id) => !items.some((item) => item.id === id)))}>Désélectionner les vidéos affichées</button>
-              </div>}
-              <ul className="batch-files project-media-files">
-                {items.map((item) => (
-                  <li key={item.id}>
-                    <div className="batch-row">
-                      {category.id === 'sources' ? <>
-                        <label><input type="checkbox" checked={selected.includes(item.id)} disabled={busy}
-                          onChange={(event) => setSelected(event.target.checked ? [...selected, item.id] : selected.filter((value) => value !== item.id))} /> {item.name}</label>
-                        <button type="button" onClick={() => onEdit(item, tracks)}>Monter</button>
-                      </> : <span>{item.name}</span>}
-                    </div>
-                    <label>Déplacer le fichier
-                      <select value={item.folderPath ?? ''} disabled={busy}
-                        aria-label={`Déplacer ${item.name}`}
-                        onChange={(event) => void moveFile(item, event.target.value)}>
-                        {folderOptions}
-                      </select>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
+      <ProjectExplorer location={location} folders={mediaFolders} media={media} selected={selected} busy={busy}
+        onNavigate={setLocation} onCreate={addFolder}
+        onImport={(files, directory) => void importFiles(files, location.category, location.path, directory)}
+        onMove={(item, destination) => void moveFile(item, destination)}
+        onEdit={(item) => onEdit(item, tracks)}
+        onSelect={(ids, checked) => setSelected((previous) => checked
+          ? [...new Set([...previous, ...ids])]
+          : previous.filter((id) => !ids.includes(id)))} />
       {importing && <p role="status">{importing}</p>}
       {errors.length > 0 && <ul className="error" role="alert">{errors.map((message, index) => <li key={index}>{message}</li>)}</ul>}
       <section className="batch-card">
