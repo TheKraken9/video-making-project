@@ -1,4 +1,4 @@
-import type { BatchProject, Job, Media, MediaFolder, Project, ProjectFolder } from './types';
+import type { BatchProject, Generation, Job, Media, MediaFolder, Project, ProjectFolder } from './types';
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -24,6 +24,7 @@ export function uploadMedia(file: File, onProgress: (p: number) => void, target?
     };
     xhr.onerror = () => reject(new Error('Connexion au serveur impossible.'));
     const form = new FormData();
+    form.append('displayName', file.name);
     form.append('file', file);
     xhr.send(form);
   });
@@ -33,13 +34,22 @@ export async function listProjects(): Promise<BatchProject[]> {
   return json(await fetch('/api/projects'));
 }
 
-export async function createProject(name: string): Promise<BatchProject> {
-  return json(await fetch('/api/projects', {
+const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+export async function createGeneration(videoIds: string[], variantCount: number): Promise<Generation> {
+  return json(await fetch('/api/generations', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ videoIds, variantCount, timeZone: localTimeZone() }),
   }));
 }
+
+export async function listGenerations(): Promise<Generation[]> {
+  return json(await fetch('/api/generations', { cache: 'no-store' }));
+}
+
+export const generationFileUrl = (generationId: string, source: string, filename: string, download = false) =>
+  `/api/generations/${generationId}/${source}/${encodeURIComponent(filename)}${download ? '?download=1' : ''}`;
 
 export async function listProjectMedia(id: string): Promise<Media[]> {
   return json(await fetch(`/api/projects/${id}/media`));
@@ -76,11 +86,12 @@ export async function startRender(
   project: Project,
   textImages: { image: string; start: number; end: number }[],
   join?: { endingId: string; endingBefore: boolean; keepEndingAudio: boolean; endingMusicId?: string },
+  archive?: { generationId: string; variant: number },
 ): Promise<Job> {
   const res = await fetch('/api/render', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ videoId, ...join, ...project, texts: textImages, music: { ...project.music, id: musicId } }),
+    body: JSON.stringify({ videoId, ...join, ...project, ...(archive ?? { archiveExport: true, timeZone: localTimeZone() }), texts: textImages, music: { ...project.music, id: musicId } }),
   });
   return json<Job>(res);
 }

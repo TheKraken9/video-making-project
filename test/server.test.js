@@ -466,6 +466,52 @@ describe('rendu réel avec FFmpeg', () => {
 
   });
 
+  test('archive les originaux et les variantes dans des générations distinctes, encore lisibles après redémarrage', async (t) => {
+    const mediaEndpoint = '/api/projects/bibliotheque/media/sources';
+    const first = await uploadFile('in.mp4', mediaEndpoint);
+    const second = await uploadFile('ending.mp4', mediaEndpoint);
+    const post = (endpoint, body) => fetch(url + endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const generations = await Promise.all([1, 2].map(() => post('/api/generations', {
+      videoIds: [first.id, second.id], variantCount: 2, timeZone: 'Indian/Antananarivo',
+    }).then((response) => {
+      assert.equal(response.status, 201);
+      return response.json();
+    })));
+    assert.deepEqual(new Set(generations.map(({ name }) => name)), new Set(['G1', 'G2']));
+    const archive = generations.find(({ name }) => name === 'G1');
+    assert.deepEqual(archive.sources.map(({ folder, original }) => [folder, original]), [
+      ['V1', 'Originale.mp4'], ['V2', 'Originale.mp4'],
+    ]);
+
+    const response = await post('/api/render', { videoId: second.id, generationId: archive.id, variant: 2 });
+    assert.equal(response.status, 202);
+    let job = await response.json();
+    for (let attempt = 0; attempt < 150 && ['queued', 'running'].includes(job.status); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      job = await (await fetch(url + `/api/jobs/${job.id}`)).json();
+    }
+    assert.equal(job.status, 'done', job.error);
+    const root = path.join(dir, '.config', 'data');
+    const saved = path.join(root, 'Exports', archive.day, 'G1', 'V2');
+    assert.deepEqual(readFileSync(path.join(saved, 'Originale.mp4')), readFileSync(path.join(dir, 'ending.mp4')));
+    assert.ok(readFileSync(path.join(saved, 'Variante-2.mp4')).length > 0);
+    assert.equal((await post('/api/render', { videoId: second.id, generationId: archive.id, variant: 2 })).status, 400);
+
+    const restarted = (await createApp({ dataDir: root })).listen(0);
+    t.after(() => restarted.close());
+    const baseUrl = `http://localhost:${restarted.address().port}`;
+    const records = await (await fetch(baseUrl + '/api/generations')).json();
+    assert.deepEqual(records.find(({ id }) => id === archive.id).sources.map(({ variants }) => variants), [[], [2]]);
+    const download = await fetch(baseUrl + `/api/generations/${archive.id}/V2/Variante-2.mp4?download=1`);
+    assert.equal(download.status, 200);
+    assert.match(download.headers.get('content-disposition'), /Variante-2.mp4/);
+    await download.arrayBuffer();
+  });
+
   test('refuse un projet invalide', async () => {
     const v = await uploadFile('in.mp4');
     const res = await fetch(`${url}/api/render`, {

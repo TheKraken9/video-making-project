@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mediaUrl, uploadMedia } from './api';
+import { GenerationHistory } from './components/GenerationHistory';
 import { BatchWorkspace, type ProjectImportMode } from './components/BatchWorkspace';
 import { emptyProject, newText } from './projectDefaults';
 import { ExportPanel } from './components/ExportPanel';
@@ -25,7 +26,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 export function App() {
-  const [screen, setScreen] = useState<'editor' | 'projects'>('editor');
+  const [screen, setScreen] = useState<'editor' | 'library' | 'history'>('editor');
   const [importMode, setImportMode] = useState<ProjectImportMode | null>(null);
   const [editing, setEditing] = useState<{ video: Media; tracks: Media[] } | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -34,9 +35,9 @@ export function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const editingVisible = screen === 'editor' && editing !== null;
 
-  function openProjects(mode: ProjectImportMode | null = null) {
+  function openLibrary(mode: ProjectImportMode | null = null) {
     setImportMode(mode);
-    setScreen('projects');
+    setScreen('library');
   }
 
   function openEditor(video: Media, tracks: Media[]) {
@@ -70,12 +71,14 @@ export function App() {
         <nav aria-label="Navigation principale">
           <button type="button" className="ghost" aria-current={screen === 'editor' ? 'page' : undefined}
             onClick={() => setScreen('editor')}>Montage</button>
-          <button type="button" className="ghost" aria-current={screen === 'projects' ? 'page' : undefined}
-            onClick={() => openProjects()}>Projets</button>
+          <button type="button" className="ghost" aria-current={screen === 'library' ? 'page' : undefined}
+            onClick={() => openLibrary()}>Bibliothèque</button>
+          <button type="button" className="ghost" aria-current={screen === 'history' ? 'page' : undefined}
+            onClick={() => { setImportMode(null); setScreen('history'); }}>Historique</button>
         </nav>
         <div className="toolbar-actions">
-          <button type="button" className="ghost" onClick={() => openProjects('files')}>Importer des fichiers</button>
-          <button type="button" className="ghost" onClick={() => openProjects('directory')}>Importer un dossier</button>
+          <button type="button" className="ghost" onClick={() => openLibrary('files')}>Importer des fichiers</button>
+          <button type="button" className="ghost" onClick={() => openLibrary('directory')}>Importer un dossier</button>
           <button type="button" className="primary" disabled={progress !== null} onClick={() => fileInput.current?.click()}>Ouvrir une vidéo</button>
           <ThemeToggle />
         </div>
@@ -89,9 +92,10 @@ export function App() {
         {error ? <span className="error">{error}</span> : progress === 1
           ? 'Analyse de la vidéo…' : `Import de la vidéo · ${Math.round((progress ?? 0) * 100)} %`}
       </div>}
-      <div hidden={screen !== 'projects'}>
+      <div hidden={screen !== 'library'}>
         <BatchWorkspace onEdit={openEditor} importMode={importMode} onCloseImport={() => setImportMode(null)} />
       </div>
+      {screen === 'history' && <GenerationHistory />}
       {editing && <div className="editor-shell" hidden={!editingVisible}>
         <Editor key={editing.video.id} {...editing} active={editingVisible} />
       </div>}
@@ -113,7 +117,7 @@ export function App() {
             <strong>Glisse une vidéo ici</strong>
             <span className="muted">ou clique pour choisir un fichier · MP4, MOV, WebM</span>
           </button>
-          <button type="button" className="ghost" onClick={() => openProjects()}>Ouvrir les projets</button>
+          <button type="button" className="ghost" onClick={() => openLibrary()}>Ouvrir la bibliothèque</button>
         </main>
       )}
     </div>

@@ -67,7 +67,7 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
   }
 
   return (
-    <section className="project-explorer" aria-label="Explorateur du projet">
+    <section className="project-explorer" aria-label="Explorateur de médias">
       {creating && <ProjectDialog title="Nouveau dossier" subtitle={[category.label, location.path].filter(Boolean).join(' / ')}
         onClose={() => { if (!busy) { setCreating(false); setName(''); } }}>
         <form onSubmit={async (event) => {
@@ -112,7 +112,7 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
         </form>
       </ProjectDialog>}
       <div className="explorer-commands">
-        <h2>Médias du projet</h2>
+        <h2>Médias</h2>
         <div className="explorer-toolbar-actions">
           <button type="button" disabled={busy} onClick={() => { setFolderError(null); setCreating(true); }}>＋ Nouveau dossier</button>
           <button type="button" className="primary" disabled={busy} onClick={onOpenImport}>Importer…</button>
@@ -132,7 +132,7 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
         ))}
       </nav>
       <div className="explorer-body">
-        <nav className="explorer-tree" aria-label="Dossiers du projet">
+        <nav className="explorer-tree" aria-label="Dossiers de médias">
           {mediaCategories.map((entry) => {
             const active = entry.id === category.id;
             return <div className="explorer-branch" key={entry.id}>
@@ -185,7 +185,7 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
       </div>
       <footer className="explorer-status"><span role="status">{status || `${children.length + items.length} élément${children.length + items.length === 1 ? '' : 's'}`}</span>
 
-        {selected.length > 0 && <span>{selected.length} source{selected.length === 1 ? '' : 's'} sélectionnée{selected.length === 1 ? '' : 's'} dans le projet</span>}
+        {selected.length > 0 && <span>{selected.length} source{selected.length === 1 ? '' : 's'} sélectionnée{selected.length === 1 ? '' : 's'} dans la collection</span>}
       </footer>
     </section>
   );

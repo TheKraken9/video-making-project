@@ -152,3 +152,20 @@ export interface Job {
 }
 
 export type Selection = { kind: 'text' | 'censor' | 'bleep' | 'segment'; id: string } | null;
+
+export interface GenerationSource {
+  id: string;
+  name: string;
+  folder: string;
+  original: string;
+  variants: number[];
+}
+
+export interface Generation {
+  id: string;
+  day: string;
+  name: string;
+  createdAt: string;
+  variantCount: number;
+  sources: GenerationSource[];
+}

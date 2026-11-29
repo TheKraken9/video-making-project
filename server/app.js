@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { openGenerations } from './generations.js';
 import { createJobQueue, publicJob } from './jobs.js';
 import { probe, sha256File } from './media.js';
 import { ValidationError, validateProject } from './validate.js';
@@ -63,6 +64,15 @@ export async function createApp({ dataDir, staticDir } = {}) {
     }
   }
 
+  const library = { id: 'bibliotheque', name: 'Bibliothèque' };
+  if (!projects.has(library.id)) {
+    const folder = path.join(projectDir, library.id);
+    await mkdir(folder, { recursive: true });
+    await writeJson(path.join(folder, 'project.json'), library);
+    projects.set(library.id, library);
+  }
+
+  const generations = await openGenerations(path.join(dataDir, 'Exports'), writeJson);
   const jobs = createJobQueue({ outputDir, tmpRoot });
 
   const upload = multer({
@@ -163,7 +173,8 @@ export async function createApp({ dataDir, staticDir } = {}) {
         projectId,
         folder,
         folderPath: projectId ? req.query.path ?? '' : undefined,
-        name: req.file.originalname,
+        name: typeof req.body?.displayName === 'string' && req.body.displayName.length <= 1024
+          ? req.body.displayName : req.file.originalname,
         kind: info.kind,
         probe: info,
         sha256: await sha256File(req.file.path),
@@ -197,7 +208,38 @@ export async function createApp({ dataDir, staticDir } = {}) {
     res.sendFile(item.path, { dotfiles: 'allow' });
   });
 
-  app.post('/api/render', (req, res) => {
+  app.get('/api/generations', async (_req, res) => res.json(await generations.list()));
+
+  async function createGeneration(videoIds, variantCount, timeZone) {
+    if (!Array.isArray(videoIds) || !videoIds.length || new Set(videoIds).size !== videoIds.length
+      || !Number.isInteger(variantCount) || variantCount < 1 || variantCount > 100
+      || (timeZone !== undefined && typeof timeZone !== 'string')) {
+      throw new ValidationError('Sélection ou nombre de variantes invalide.');
+    }
+    const videos = videoIds.map((id) => media.get(id));
+    if (videos.some((video) => video?.kind !== 'video')) throw new ValidationError('Une source est introuvable.');
+    return generations.create(videos, variantCount, timeZone);
+  }
+
+  app.post('/api/generations', async (req, res) => {
+    const { videoIds, variantCount, timeZone } = req.body ?? {};
+    try {
+      res.status(201).json(await createGeneration(videoIds, variantCount, timeZone));
+    } catch (err) {
+      if (err instanceof ValidationError) return res.status(400).json({ error: err.message });
+      throw err;
+    }
+  });
+
+  app.get('/api/generations/:id/:source/:file', (req, res) => {
+    const file = generations.file(req.params.id, req.params.source, req.params.file);
+    if (!file) return res.status(404).json({ error: 'Fichier introuvable.' });
+    const options = { dotfiles: 'allow' };
+    if (req.query.download === '1') return res.download(file, req.params.file, options);
+    res.sendFile(file, options);
+  });
+
+  app.post('/api/render', async (req, res) => {
     const video = media.get(req.body?.videoId);
     if (!video || video.kind !== 'video') return res.status(400).json({ error: 'Vidéo introuvable, renvoie-la.' });
     try {
@@ -215,8 +257,16 @@ export async function createApp({ dataDir, staticDir } = {}) {
         throw new ValidationError('Musique de la vidéo associée introuvable dans ce projet.');
       }
       const project = validateProject(req.body, video.probe.duration, music?.probe.duration);
+      let archive;
+      if (req.body.generationId) {
+        archive = generations.reserve(req.body.generationId, video.id, req.body.variant);
+      } else if (req.body.archiveExport === true) {
+        const generation = await createGeneration([video.id], 1, req.body.timeZone);
+        archive = generations.reserve(generation.id, video.id, 1);
+      }
       const job = jobs.enqueue({
         project,
+        archive,
         video: { path: video.path, ...video.probe },
         music: music && { path: music.path, duration: music.probe.duration },
         ending: ending && {

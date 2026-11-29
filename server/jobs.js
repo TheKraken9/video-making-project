@@ -16,7 +16,7 @@ export function createJobQueue({ outputDir, tmpRoot }) {
     job.status = 'running';
     const tmpDir = path.join(tmpRoot, job.id);
     const fingerprintId = randomUUID();
-    const outputPath = path.join(outputDir, `${job.id}.mp4`);
+    const outputPath = job.archive ? path.join(tmpDir, 'rendu.mp4') : path.join(outputDir, `${job.id}.mp4`);
 
     try {
       await mkdir(tmpDir, { recursive: true });
@@ -54,11 +54,9 @@ export function createJobQueue({ outputDir, tmpRoot }) {
         });
       });
 
-      job.output = {
-        path: outputPath,
-        fingerprintId,
-        sha256: await sha256File(outputPath),
-      };
+      const sha256 = await sha256File(outputPath);
+      if (job.archive) await job.archive.publish(outputPath);
+      job.output = { path: job.archive?.destination ?? outputPath, fingerprintId, sha256 };
       job.progress = 1;
       job.status = 'done';
     } catch (err) {
@@ -66,6 +64,7 @@ export function createJobQueue({ outputDir, tmpRoot }) {
       job.error = err.message;
       await rm(outputPath, { force: true });
     } finally {
+      job.archive?.release();
       job.finishedAt = Date.now();
       await rm(tmpDir, { recursive: true, force: true });
     }
@@ -80,7 +79,7 @@ export function createJobQueue({ outputDir, tmpRoot }) {
 
   return {
     /** @returns l'objet job */
-    enqueue({ project, video, music, ending, sourceSha256 }) {
+    enqueue({ project, video, music, ending, archive, sourceSha256 }) {
       const job = {
         id: randomUUID(),
         status: 'queued',
@@ -92,6 +91,7 @@ export function createJobQueue({ outputDir, tmpRoot }) {
         video,
         music,
         ending,
+        archive,
         createdAt: Date.now(),
       };
       jobs.set(job.id, job);
@@ -105,7 +105,7 @@ export function createJobQueue({ outputDir, tmpRoot }) {
       const now = Date.now();
       for (const job of jobs.values()) {
         if (job.finishedAt && now - job.finishedAt > maxAge) {
-          if (job.output) await rm(job.output.path, { force: true });
+          if (job.output && !job.archive) await rm(job.output.path, { force: true });
           jobs.delete(job.id);
         }
       }

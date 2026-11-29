@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FILTER_PRESETS } from '../../../shared/filters.js';
-import { createMediaFolder, createProject, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, startRender, uploadMedia } from '../api';
+import { createGeneration, createMediaFolder, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, startRender, uploadMedia } from '../api';
 import { emptyProject, newText } from '../projectDefaults';
 import { renderProjectTexts } from '../textRender';
 import { ProjectExplorer, type ExplorerLocation } from './ProjectExplorer';
@@ -30,7 +30,6 @@ export function BatchWorkspace({ onEdit, importMode, onCloseImport }: ProjectImp
 }) {
   const [projects, setProjects] = useState<BatchProject[]>([]);
   const [active, setActive] = useState('');
-  const [name, setName] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -42,7 +41,7 @@ export function BatchWorkspace({ onEdit, importMode, onCloseImport }: ProjectImp
     listProjects().then((items) => {
       if (!current) return;
       setProjects(items);
-      setActive((id) => id || items[0]?.id || '');
+      setActive((id) => id || 'bibliotheque');
     }).catch((e: Error) => {
       if (current) setError(e.message);
     }).finally(() => {
@@ -51,40 +50,18 @@ export function BatchWorkspace({ onEdit, importMode, onCloseImport }: ProjectImp
     return () => { current = false; };
   }, [retry]);
 
-  async function create() {
-    setBusy(true);
-    setError('');
-    try {
-      const item = await createProject(name);
-      setProjects((items) => [...items, item]);
-      setActive(item.id);
-      setName('');
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <main className="batch">
-      <h1>Projets</h1>
-      <section className="batch-card">
-        <h2>Ouvrir ou créer un projet</h2>
-        <form className="batch-row" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-          <label>Nom du nouveau projet
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
-          </label>
-          <button className="primary" disabled={busy || !name.trim()}>Créer le projet</button>
-          {projects.length > 0 && <label>Projet ouvert
-            <select value={active} disabled={busy} onChange={(e) => setActive(e.target.value)}>
-              {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-          </label>}
-        </form>
-        {importMode && !active && !busy && <p className="muted">Crée un projet pour choisir la destination de l’import.</p>}
-        {error && <p className="error" role="alert">{error} <button onClick={() => setRetry((n) => n + 1)}>Actualiser</button></p>}
-      </section>
+      <header className="library-heading">
+        <h1>Bibliothèque</h1>
+        {projects.length > 1 && <label>Collection
+          <select value={active} disabled={busy} onChange={(event) => setActive(event.target.value)}>
+            {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>}
+      </header>
+      {busy && <p role="status">Chargement de la bibliothèque…</p>}
+      {error && <p className="error" role="alert">{error} <button onClick={() => setRetry((n) => n + 1)}>Actualiser</button></p>}
       {projects.map((item) => (
         <div hidden={active !== item.id} key={item.id}>
           <ProjectBatch id={item.id} active={active === item.id} onEdit={onEdit}
@@ -115,6 +92,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
   const [importing, setImporting] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [results, setResults] = useState<VariantResult[]>([]);
+  const [archivePath, setArchivePath] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [loadRetry, setLoadRetry] = useState(0);
   const [pollError, setPollError] = useState('');
@@ -236,6 +214,18 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
     setSubmitting(true);
     setResults([]);
     setPollError('');
+    setErrors([]);
+    setArchivePath('');
+    const selectedSources = sources.filter((item) => selected.includes(item.id));
+    let generation;
+    try {
+      generation = await createGeneration(selectedSources.map((item) => item.id), variants);
+      setArchivePath(`${generation.day} / ${generation.name}`);
+    } catch (e) {
+      setErrors([(e as Error).message]);
+      setSubmitting(false);
+      return;
+    }
     const lines = captions.split('\n').map((line) => line.trim()).filter(Boolean);
 
     function chooseTrack(choice: string, index: number) {
@@ -244,7 +234,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
         : tracks.find((track) => track.id === choice);
     }
 
-    for (const video of sources.filter((item) => selected.includes(item.id))) {
+    for (const video of selectedSources) {
       let shuffled: Media[] = [];
       for (let index = 0; index < variants; index++) {
         if (endings.length && index % endings.length === 0) shuffled = shuffle(endings);
@@ -262,7 +252,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
           const images = await renderProjectTexts(video, project);
           result.job = await startRender(video.id, track?.id ?? null, project, images, ending ? {
             endingId: ending.id, endingBefore, keepEndingAudio, endingMusicId: alternateTrack?.id,
-          } : undefined);
+          } : undefined, { generationId: generation.id, variant });
         } catch (e) {
           result.error = (e as Error).message;
         }
@@ -296,7 +286,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
       {errors.length > 0 && <ul className="error" role="alert">{errors.map((message, index) => <li key={index}>{message}</li>)}</ul>}
       <section className="batch-card">
         <h2>Générer les variantes</h2>
-        <p className="muted">{selected.length} source(s) sélectionnée(s) · {tracks.length} musique(s) · {endings.length} vidéo(s) de fin dans le projet</p>
+        <p className="muted">{selected.length} source(s) sélectionnée(s) · {tracks.length} musique(s) · {endings.length} vidéo(s) de fin dans la collection</p>
         <label>Nombre de variantes par vidéo
           <input type="number" min={1} max={filters.length} value={count} disabled={busy} onChange={(e) => setCount(e.target.value)} />
         </label>
@@ -323,6 +313,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
           {submitting ? 'Envoi des variantes…' : running ? 'Rendus en cours…' : `Générer ${validCount ? selected.length * variants : ''} exports`}
         </button>
       </section>
+      {archivePath && <p className="generation-path">Dossier d’export <strong>{archivePath}</strong></p>}
       {results.length > 0 && <VariantResults results={results} pollError={pollError} />}
     </>
   );

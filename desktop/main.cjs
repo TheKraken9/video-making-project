@@ -19,7 +19,13 @@ const updater = createUpdater(() => win);
 function buildMenu() {
   const template = [
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-    { label: 'Fichier', submenu: [{ role: process.platform === 'darwin' ? 'close' : 'quit', label: 'Quitter' }] },
+    { label: 'Fichier', submenu: [
+      { label: 'Ouvrir le dossier des exports', click: async () => {
+        const error = await shell.openPath(path.join(app.getPath('userData'), 'data', 'Exports'));
+        if (error) dialog.showErrorBox('Dossier des exports', error);
+      } },
+      { type: 'separator' },
+      { role: process.platform === 'darwin' ? 'close' : 'quit', label: 'Quitter' }] },
     { label: 'Édition', submenu: [{ role: 'undo', label: 'Annuler' }, { role: 'redo', label: 'Rétablir' }, { type: 'separator' }, { role: 'cut', label: 'Couper' }, { role: 'copy', label: 'Copier' }, { role: 'paste', label: 'Coller' }, { role: 'selectAll', label: 'Tout sélectionner' }] },
     { label: 'Affichage', submenu: [{ role: 'resetZoom', label: 'Taille réelle' }, { role: 'zoomIn', label: 'Zoom avant' }, { role: 'zoomOut', label: 'Zoom arrière' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Plein écran' }] },
     {
