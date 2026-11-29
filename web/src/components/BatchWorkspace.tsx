@@ -1,20 +1,13 @@
 import { useEffect, useState } from 'react';
 import { FILTER_PRESETS } from '../../../shared/filters.js';
-import { createMediaFolder, createProject, downloadUrl, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, startRender, uploadMedia } from '../api';
+import { createMediaFolder, createProject, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, startRender, uploadMedia } from '../api';
 import { emptyProject, newText } from '../projectDefaults';
 import { renderProjectTexts } from '../textRender';
 import { ProjectExplorer, mediaCategories, type ExplorerLocation } from './ProjectExplorer';
-import type { BatchProject, Job, Media, MediaFolder, ProjectFolder } from '../types';
+import { VariantResults, type VariantResult } from './VariantResults';
+import type { BatchProject, Media, MediaFolder, ProjectFolder } from '../types';
 
 const filters = FILTER_PRESETS.filter((preset) => preset.id !== 'none');
-interface Result {
-  video: Media;
-  ending?: Media;
-  variant: number;
-  job?: Job;
-  error?: string;
-}
-
 function shuffle<T>(items: T[]) {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -114,9 +107,14 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
   const [selected, setSelected] = useState<string[]>([]);
   const [count, setCount] = useState('5');
   const [captions, setCaptions] = useState('');
+  const [endingBefore, setEndingBefore] = useState(false);
+  const [keepSourceAudio, setKeepSourceAudio] = useState(true);
+  const [keepEndingAudio, setKeepEndingAudio] = useState(true);
+  const [sourceTrack, setSourceTrack] = useState('rotate');
+  const [endingTrack, setEndingTrack] = useState('');
   const [importing, setImporting] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [results, setResults] = useState<Result[]>([]);
+  const [results, setResults] = useState<VariantResult[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [loadRetry, setLoadRetry] = useState(0);
   const [pollError, setPollError] = useState('');
@@ -244,21 +242,31 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
     setPollError('');
     const lines = captions.split('\n').map((line) => line.trim()).filter(Boolean);
 
+    function chooseTrack(choice: string, index: number) {
+      return choice === 'rotate' && tracks.length
+        ? tracks[index % tracks.length]
+        : tracks.find((track) => track.id === choice);
+    }
+
     for (const video of sources.filter((item) => selected.includes(item.id))) {
       let shuffled: Media[] = [];
       for (let index = 0; index < variants; index++) {
         if (endings.length && index % endings.length === 0) shuffled = shuffle(endings);
         const ending = shuffled.length ? shuffled[index % shuffled.length] : undefined;
-        const track = tracks.length ? tracks[index % tracks.length] : undefined;
+        const track = chooseTrack(sourceTrack, index);
+        const alternateTrack = ending ? chooseTrack(endingTrack, index) : undefined;
         const variant = index + 1;
         const caption = lines[index] ?? `${video.name.replace(/\.[^.]+$/, '')} · Variante ${variant}`;
         const project = emptyProject(video.duration);
         project.filter.preset = filters[index].id;
+        project.originalVolume = keepSourceAudio ? 1 : 0;
         project.texts = [newText(caption, video.width >= video.height ? 7 : 4, { start: 0, end: video.duration })];
-        const result: Result = { video, ending, variant };
+        const result: VariantResult = { video, ending, endingBefore, variant, track, endingTrack: alternateTrack, caption, filter: filters[index].label };
         try {
           const images = await renderProjectTexts(video, project);
-          result.job = await startRender(video.id, track?.id ?? null, project, images, ending?.id);
+          result.job = await startRender(video.id, track?.id ?? null, project, images, ending ? {
+            endingId: ending.id, endingBefore, keepEndingAudio, endingMusicId: alternateTrack?.id,
+          } : undefined);
         } catch (e) {
           result.error = (e as Error).message;
         }
@@ -329,29 +337,50 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
           <textarea rows={4} value={captions} disabled={busy} onChange={(e) => setCaptions(e.target.value)} />
         </label>
         <p className="muted">Les textes manquants sont générés à partir du nom de la vidéo. Chaque variante reçoit un filtre différent.</p>
-        {validCount && tracks.length < variants && <p className="muted">
-          {tracks.length ? 'Les musiques se répètent si elles sont moins nombreuses que les variantes.' : 'Importe des musiques pour en ajouter aux variantes.'}
-        </p>}
-        {endings.length === 0 && <p className="muted">Importe des vidéos de fin pour en tirer une au hasard par export.</p>}
+        <fieldset className="variant-join" disabled={busy || !endings.length}>
+          <legend>Ordre des clips</legend>
+          <label><input type="radio" name={`join-${id}`} checked={!endingBefore} onChange={() => setEndingBefore(false)} /> Source → Vidéo associée</label>
+          <label><input type="radio" name={`join-${id}`} checked={endingBefore} onChange={() => setEndingBefore(true)} /> Vidéo associée → Source</label>
+        </fieldset>
+        {endings.length === 0 && <p className="hint">Importe une vidéo dans « Vidéos de fin » pour l’associer aux variantes.</p>}
+        <div className="variant-audio-grid">
+          <ClipAudio title="Audio de la source" keepAudio={keepSourceAudio} onKeepAudio={setKeepSourceAudio}
+            track={sourceTrack} onTrack={setSourceTrack} tracks={tracks} disabled={busy} />
+          <ClipAudio title="Audio de la vidéo associée" keepAudio={keepEndingAudio} onKeepAudio={setKeepEndingAudio}
+            track={endingTrack} onTrack={setEndingTrack} tracks={tracks} disabled={busy || !endings.length} />
+        </div>
+        {validCount && tracks.length > 0 && tracks.length < variants &&
+          (sourceTrack === 'rotate' || Boolean(endings.length && endingTrack === 'rotate')) &&
+          <p className="hint">Les pistes sont réutilisées quand il y a plus de variantes que de musiques.</p>}
         <button className="primary" disabled={busy || running || !selected.length || !validCount} onClick={() => void generate()}>
           {submitting ? 'Envoi des variantes…' : running ? 'Rendus en cours…' : `Générer ${validCount ? selected.length * variants : ''} exports`}
         </button>
       </section>
-      {results.length > 0 && <section className="batch-card">
-        <h2>Exports</h2>
-        <p role="status">{results.filter(({ job }) => job?.status === 'done').length} terminés sur {results.length}</p>
-        {pollError && <p className="error">{pollError}</p>}
-        <ul className="batch-files">
-          {results.map(({ video, ending, variant, job, error }) => (
-            <li key={`${video.id}-${variant}`}>
-              <span>{video.name} · Variante {variant}{ending && <small>Fin sélectionnée · {ending.name}</small>}</span>
-              {error || job?.status === 'error' ? <span className="error">{error ?? job?.error}</span>
-                : job?.status === 'done' ? <a className="button" href={downloadUrl(job.id)} download>Télécharger</a>
-                  : <span>{job?.status === 'running' ? `${Math.round(job.progress * 100)} %` : 'En attente'}</span>}
-            </li>
-          ))}
-        </ul>
-      </section>}
+      {results.length > 0 && <VariantResults results={results} pollError={pollError} />}
     </>
   );
+}
+
+function ClipAudio({ title, keepAudio, onKeepAudio, track, onTrack, tracks, disabled }: {
+  title: string;
+  keepAudio: boolean;
+  onKeepAudio: (value: boolean) => void;
+  track: string;
+  onTrack: (value: string) => void;
+  tracks: Media[];
+  disabled: boolean;
+}) {
+  return <fieldset className="variant-audio" disabled={disabled}>
+    <legend>{title}</legend>
+    <label><input type="checkbox" checked={keepAudio} onChange={(event) => onKeepAudio(event.target.checked)} /> Garder l’audio d’origine</label>
+    <label>Musique ajoutée
+      <select value={tracks.length ? track : ''} disabled={!tracks.length} onChange={(event) => onTrack(event.target.value)}>
+        <option value="">Aucune</option>
+        <option value="rotate">Alterner les pistes par variante</option>
+        {tracks.map((item) => <option key={item.id} value={item.id}>
+          {item.folderPath ? `${item.folderPath} / ${item.name}` : item.name}
+        </option>)}
+      </select>
+    </label>
+  </fieldset>;
 }

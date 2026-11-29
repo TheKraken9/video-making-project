@@ -1576,3 +1576,91 @@ button.explorer-name {
     border-bottom: 1px solid var(--line);
   }
 }
+
+.variant-join, .variant-audio {
+  min-width: 0;
+  padding: 12px;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.variant-join {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+}
+.variant-join legend, .variant-audio legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.variant-audio-grid, .variant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+.variant-audio label + label {
+  margin-top: 10px;
+}
+.variant-audio select {
+  width: 100%;
+}
+.variant-section-heading, .variant-group summary, .variant-card header, .variant-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.variant-section-heading h2, .variant-card h3 {
+  margin: 0;
+}
+.variant-group {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.variant-group summary {
+  padding: 12px;
+  cursor: pointer;
+  background: var(--panel-2);
+  border-radius: inherit;
+}
+.variant-group summary strong::before {
+  content: '›';
+  display: inline-block;
+  margin-inline-end: 8px;
+}
+.variant-group[open] summary strong::before {
+  transform: rotate(90deg);
+}
+.variant-grid {
+  padding: 12px;
+}
+.variant-card {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.variant-card dl {
+  font-size: 12px;
+}
+.variant-card dl div {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 6px;
+  margin: 4px 0;
+}
+.variant-card dt {
+  color: var(--muted);
+}
+.variant-card dd {
+  margin: 0;
+}
+.variant-player {
+  width: 100%;
+  max-height: 320px;
+  background: #111;
+  margin-bottom: 8px;
+}

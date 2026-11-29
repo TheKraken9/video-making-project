@@ -115,6 +115,7 @@ export function buildRenderArgs({ project, video, music, ending, outputPath, tmp
 
   const endingInput = 1 + Number(Boolean(music)) + textInputs.length;
   if (ending) args.push('-i', ending.path);
+  if (ending?.musicPath) args.push('-stream_loop', '-1', '-i', ending.musicPath);
 
   // Une table de couleurs (.cube) par niveau de saturation utilisé
   const luts = new Map();
@@ -279,30 +280,43 @@ export function buildRenderArgs({ project, video, music, ending, outputPath, tmp
     );
   }
 
+  const endingOriginalAudio = ending?.hasAudio && ending.keepAudio !== false;
+  const hasFinalAudio = hasAudioOut || endingOriginalAudio || Boolean(ending?.musicPath);
   if (ending) {
     const { width, height } = aspect === 'original'
       ? { width: even(video.width), height: even(video.height) }
       : frame;
     const scale = `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2`;
     const normalizeVideo = 'fps=30,setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS';
-    const audio = (input, duration, label) => {
-      const source = input ? `${input}aresample=48000,apad` : 'anullsrc=r=48000:cl=stereo';
+    const audio = (input, duration, label, volume = 1) => {
+      const gain = volume === 1 ? '' : `volume=${volume},`;
+      const source = input ? `${input}${gain}aresample=48000,apad` : 'anullsrc=r=48000:cl=stereo';
       graph.push(`${source},atrim=duration=${num(duration)},aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[${label}]`);
     };
     graph.push(`[vout]${normalizeVideo}[vmain]`);
     graph.push(`[${endingInput}:v]${scale},pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,${normalizeVideo}[vend]`);
-    if (hasAudioOut || ending.hasAudio) {
+    const ordered = (main, joined) => ending.beforeSource ? joined + main : main + joined;
+    if (hasFinalAudio) {
       audio(hasAudioOut ? '[aout]' : null, D, 'amain');
-      audio(ending.hasAudio ? `[${endingInput}:a]` : null, ending.duration, 'aend');
-      graph.push('[vmain][amain][vend][aend]concat=n=2:v=1:a=1[vfinal][afinal]');
+      const original = endingOriginalAudio ? `[${endingInput}:a]` : null;
+      if (ending.musicPath) {
+        audio(`[${endingInput + 1}:a]`, ending.duration, original ? 'aendmusic' : 'aend', 0.6);
+        if (original) {
+          audio(original, ending.duration, 'aendoriginal');
+          graph.push('[aendoriginal][aendmusic]amix=inputs=2:duration=first:normalize=0[aend]');
+        }
+      } else {
+        audio(original, ending.duration, 'aend');
+      }
+      graph.push(ordered('[vmain][amain]', '[vend][aend]') + 'concat=n=2:v=1:a=1[vfinal][afinal]');
     } else {
-      graph.push('[vmain][vend]concat=n=2:v=1:a=0[vfinal]');
+      graph.push(ordered('[vmain]', '[vend]') + 'concat=n=2:v=1:a=0[vfinal]');
     }
   }
 
   // ---------- Sortie ----------
   args.push('-filter_complex', graph.join(';'), '-map', ending ? '[vfinal]' : '[vout]');
-  if (hasAudioOut || ending?.hasAudio) args.push('-map', ending ? '[afinal]' : '[aout]', '-c:a', 'aac', '-b:a', '192k');
+  if (hasFinalAudio) args.push('-map', ending ? '[afinal]' : '[aout]', '-c:a', 'aac', '-b:a', '192k');
   else args.push('-an');
 
   args.push(

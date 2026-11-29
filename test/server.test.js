@@ -408,20 +408,23 @@ describe('rendu réel avec FFmpeg', () => {
     assert.deepEqual(new Set(savedFolders.map(({ path }) => path)), new Set(['Série', 'Série/Épisode', 'Fins', 'Pistes']));
     assert.equal((await post(baseUrl, '/api/render', { videoId: otherSource.id, endingId: ending.id })).status, 400);
 
-    const render = await post(baseUrl, '/api/render', {
-      videoId: source.id,
-      endingId: ending.id,
+    async function renderVariant(body) {
+      const render = await post(baseUrl, '/api/render', { videoId: source.id, endingId: ending.id, ...body });
+      assert.equal(render.status, 202);
+      let job = await render.json();
+      for (let attempt = 0; attempt < 150 && ['queued', 'running'].includes(job.status); attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        [job] = await (await post(baseUrl, '/api/jobs/status', { ids: [job.id] })).json();
+      }
+      assert.equal(job.status, 'done', job.error);
+      return job;
+    }
+
+    const job = await renderVariant({
       music: { id: music.id },
       filter: { preset: 'bw' },
       texts: [{ image: textPng, start: 0, end: 3 }],
     });
-    assert.equal(render.status, 202);
-    let job = await render.json();
-    for (let attempt = 0; attempt < 150 && ['queued', 'running'].includes(job.status); attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      [job] = await (await post(baseUrl, '/api/jobs/status', { ids: [job.id] })).json();
-    }
-    assert.equal(job.status, 'done', job.error);
     const output = path.join(dir, 'out-ending.mp4');
     const download = await fetch(baseUrl + `/api/jobs/${job.id}/download`);
     assert.equal(download.status, 200);
@@ -434,6 +437,33 @@ describe('rendu réel avec FFmpeg', () => {
       '-vf', 'crop=2:2:(iw-2)/2:(ih-2)/2', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1',
     ]);
     assert.ok(blue > 200 && red < 20 && green < 20, 'la fin bleue suit la source en noir et blanc');
+
+    const reversed = await renderVariant({
+      endingBefore: true, keepEndingAudio: false, endingMusicId: music.id, originalVolume: 0,
+    });
+    const previewUrl = baseUrl + `/api/jobs/${reversed.id}/preview`;
+    const partial = await fetch(previewUrl, { headers: { Range: 'bytes=0-99' } });
+    assert.equal(partial.status, 206);
+    await partial.arrayBuffer();
+    const reversedOutput = path.join(dir, 'out-reversed.mp4');
+    writeFileSync(reversedOutput, Buffer.from(await (await fetch(previewUrl)).arrayBuffer()));
+    const pixel = execFileSync('ffmpeg', [
+      '-v', 'error', '-ss', '0.5', '-i', reversedOutput, '-frames:v', '1',
+      '-vf', 'crop=2:2:(iw-2)/2:(ih-2)/2', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1',
+    ]);
+    assert.ok(pixel[2] > 200 && pixel[0] < 20, 'la vidéo bleue a été placée au début');
+    function peakAt(time) {
+      const audio = execFileSync('ffmpeg', [
+        '-v', 'error', '-ss', time, '-i', reversedOutput, '-t', '0.2', '-map', '0:a:0',
+        '-ac', '1', '-ar', '8000', '-f', 's16le', 'pipe:1',
+      ]);
+      let peak = 0;
+      for (let i = 0; i < audio.length; i += 2) peak = Math.max(peak, Math.abs(audio.readInt16LE(i)));
+      return peak;
+    }
+    assert.ok(peakAt('0.3') > 100, 'la musique ajoutée est présente sur la vidéo associée');
+    assert.ok(peakAt('2') < 10, 'la piste originale de la source a été coupée');
+
   });
 
   test('refuse un projet invalide', async () => {

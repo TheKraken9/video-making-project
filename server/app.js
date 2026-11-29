@@ -209,12 +209,23 @@ export async function createApp({ dataDir, staticDir } = {}) {
       if (endingId && (!video.projectId || ending?.folder !== 'endings' || ending.projectId !== video.projectId)) {
         throw new ValidationError('Vidéo de fin introuvable dans ce projet.');
       }
+      const endingMusicId = req.body?.endingMusicId;
+      const endingMusic = endingMusicId ? media.get(endingMusicId) : null;
+      if (endingMusicId && (!ending || endingMusic?.folder !== 'music' || endingMusic.projectId !== video.projectId)) {
+        throw new ValidationError('Musique de la vidéo associée introuvable dans ce projet.');
+      }
       const project = validateProject(req.body, video.probe.duration, music?.probe.duration);
       const job = jobs.enqueue({
         project,
         video: { path: video.path, ...video.probe },
         music: music && { path: music.path, duration: music.probe.duration },
-        ending: ending && { path: ending.path, ...ending.probe },
+        ending: ending && {
+          path: ending.path,
+          ...ending.probe,
+          beforeSource: req.body.endingBefore === true,
+          keepAudio: req.body.keepEndingAudio !== false,
+          musicPath: endingMusic?.path,
+        },
         sourceSha256: video.sha256,
       });
       res.status(202).json(publicJob(job));
@@ -239,6 +250,12 @@ export async function createApp({ dataDir, staticDir } = {}) {
     const job = jobs.get(req.params.id);
     if (!job) return res.status(404).json({ error: 'Rendu introuvable.' });
     res.json(publicJob(job));
+  });
+
+  app.get('/api/jobs/:id/preview', (req, res) => {
+    const job = jobs.get(req.params.id);
+    if (job?.status !== 'done') return res.status(404).json({ error: 'Rendu indisponible.' });
+    res.sendFile(job.output.path, { dotfiles: 'allow' });
   });
 
   app.get('/api/jobs/:id/download', (req, res) => {

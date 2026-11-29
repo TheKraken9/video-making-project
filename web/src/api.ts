@@ -66,6 +66,7 @@ export async function moveProjectMedia(id: string, mediaId: string, folderPath: 
 }
 
 export const mediaUrl = (id: string) => `/api/media/${id}`;
+export const previewUrl = (jobId: string) => `/api/jobs/${jobId}/preview`;
 export const downloadUrl = (jobId: string) => `/api/jobs/${jobId}/download`;
 
 /** Les textes sont envoyés sous forme d'images PNG (rendues par le navigateur). */
@@ -74,12 +75,12 @@ export async function startRender(
   musicId: string | null,
   project: Project,
   textImages: { image: string; start: number; end: number }[],
-  endingId?: string,
+  join?: { endingId: string; endingBefore: boolean; keepEndingAudio: boolean; endingMusicId?: string },
 ): Promise<Job> {
   const res = await fetch('/api/render', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ videoId, endingId, ...project, texts: textImages, music: { ...project.music, id: musicId } }),
+    body: JSON.stringify({ videoId, ...join, ...project, texts: textImages, music: { ...project.music, id: musicId } }),
   });
   return json<Job>(res);
 }
