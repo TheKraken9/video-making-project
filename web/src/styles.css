@@ -173,6 +173,7 @@ textarea:focus-visible {
 }
 
 input[type='number'],
+.batch input[type='text'],
 textarea {
   width: 100%;
   font: inherit;
@@ -1426,18 +1427,6 @@ select {
   font-size: 17px;
 }
 
-.toolbar-import {
-  border-color: var(--accent);
-}
-
-.toolbar-import .batch-header {
-  margin-bottom: 12px;
-}
-
-.toolbar-import .batch-header h2 {
-  margin: 0;
-}
-
 @media (max-width: 720px) {
   .toolbar-actions {
     margin-inline-start: 0;
@@ -1461,13 +1450,13 @@ select {
   border-radius: 12px;
   background: var(--panel);
 }
-.explorer-commands, .explorer-address, .explorer-create, .explorer-file-actions, .explorer-status {
+.explorer-commands, .explorer-address, .explorer-file-actions, .explorer-status {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.explorer-commands, .explorer-address, .explorer-create {
+.explorer-commands, .explorer-address {
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
 }
@@ -1501,7 +1490,7 @@ select {
   justify-content: flex-start;
   align-items: flex-start;
   gap: 7px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   text-align: start;
   overflow-wrap: anywhere;
 }
@@ -1523,7 +1512,7 @@ select {
 }
 .explorer-table th,
 .explorer-table td {
-  padding: 9px 12px;
+  padding: 7px 14px;
   text-align: start;
   border-bottom: 1px solid var(--line);
 }
@@ -1551,9 +1540,6 @@ button.explorer-name {
 .explorer-file-actions {
   flex-wrap: nowrap;
   width: max-content;
-}
-.explorer-file-actions select {
-  max-width: 160px;
 }
 .explorer-empty {
   margin: 72px 16px;
@@ -1663,4 +1649,150 @@ button.explorer-name {
   max-height: 320px;
   background: #111;
   margin-bottom: 8px;
+}
+
+.explorer-commands {
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+}
+
+.explorer-commands h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.explorer-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.explorer-address {
+  padding-block: 6px;
+}
+
+.explorer-folder-icon {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 15px;
+  width: 15px;
+  height: 10px;
+  border-radius: 2px;
+  background: #dca447;
+  margin-top: 2px;
+}
+
+.explorer-folder-icon::before {
+  content: '';
+  position: absolute;
+  inset: -3px auto auto 0;
+  width: 7px;
+  height: 4px;
+  border-radius: 2px 2px 0 0;
+  background: inherit;
+}
+
+.explorer-tree-item > .explorer-folder-icon {
+  margin-top: 5px;
+}
+
+.project-dialog {
+  width: min(460px, calc(100% - 28px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--hover-line);
+  border-radius: 15px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 20px 70px rgb(0 0 0 / 34%);
+}
+
+.project-dialog::backdrop {
+  background: rgb(6 9 15 / 65%);
+}
+
+.project-dialog-header,
+.project-dialog-body,
+.project-dialog-footer {
+  padding: 18px 22px;
+}
+
+.project-dialog-header,
+.project-dialog-footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.project-dialog-header {
+  border-bottom: 1px solid var(--line);
+}
+
+.project-dialog-header h2 {
+  margin: 3px 0 0;
+  font-size: 21px;
+  letter-spacing: -0.025em;
+}
+
+.project-dialog-header p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.dialog-close {
+  line-height: 1;
+  font-size: 21px;
+  padding: 4px 8px;
+}
+
+.project-dialog-body label {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.project-dialog-body :is(select, input[type='text']) {
+  width: 100%;
+  min-width: 0;
+}
+
+.project-dialog-footer {
+  justify-content: flex-end;
+  background: var(--panel-2);
+  border-top: 1px solid var(--line);
+}
+
+.import-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 18px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.import-mode button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.import-mode [aria-pressed='true'] {
+  color: var(--text);
+  background: var(--panel-2);
+  border-color: var(--hover-line);
+  font-weight: 600;
+}
+
+.import-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 12px;
 }

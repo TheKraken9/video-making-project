@@ -3,7 +3,8 @@ import { FILTER_PRESETS } from '../../../shared/filters.js';
 import { createMediaFolder, createProject, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, startRender, uploadMedia } from '../api';
 import { emptyProject, newText } from '../projectDefaults';
 import { renderProjectTexts } from '../textRender';
-import { ProjectExplorer, mediaCategories, type ExplorerLocation } from './ProjectExplorer';
+import { ProjectExplorer, type ExplorerLocation } from './ProjectExplorer';
+import { ProjectImportDialog, type ProjectImportMode } from './ProjectImportDialog';
 import { VariantResults, type VariantResult } from './VariantResults';
 import type { BatchProject, Media, MediaFolder, ProjectFolder } from '../types';
 
@@ -17,7 +18,7 @@ function shuffle<T>(items: T[]) {
   return copy;
 }
 
-export type ProjectImportMode = 'files' | 'directory';
+export type { ProjectImportMode } from './ProjectImportDialog';
 
 interface ProjectImportProps {
   importMode: ProjectImportMode | null;
@@ -99,8 +100,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
   active: boolean;
   onEdit: (video: Media, tracks: Media[]) => void;
 }) {
-  const [importCategory, setImportCategory] = useState<ProjectFolder>('sources');
-  const [importDestination, setImportDestination] = useState('');
+  const [localImport, setLocalImport] = useState(false);
   const [mediaFolders, setMediaFolders] = useState<MediaFolder[]>([]);
   const [location, setLocation] = useState<ExplorerLocation>({ category: 'sources', path: '' });
   const [media, setMedia] = useState<Media[] | null>(null);
@@ -177,19 +177,15 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
   async function addFolder(value: string) {
     const { category, path: parent } = location;
     const name = value.trim();
-    if (!name || /[\\/]/.test(name)) {
-      setErrors(['Donne un nom de dossier sans barre oblique.']);
-      return false;
-    }
+    if (!name || /[\\/]/.test(name)) return 'Donne un nom de dossier sans barre oblique.';
     const path = parent ? `${parent}/${name}` : name;
     setImporting('Création du dossier…');
     setErrors([]);
     try {
       await ensureFolder(category, path);
-      return true;
+      return null;
     } catch (e) {
-      setErrors([(e as Error).message]);
-      return false;
+      return (e as Error).message;
     } finally {
       setImporting('');
     }
@@ -284,48 +280,19 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
 
   return (
     <>
-      {importMode && <section className="batch-card toolbar-import" aria-label="Import dans le projet">
-        <div className="batch-header">
-          <h2>{importMode === 'files' ? 'Importer des fichiers' : 'Importer un dossier'}</h2>
-          <button type="button" className="ghost" onClick={onCloseImport}>Fermer</button>
-        </div>
-        <div className="batch-row">
-          <label>Type de média
-            <select value={importCategory} disabled={busy} onChange={(event) => {
-              setImportCategory(event.target.value as ProjectFolder);
-              setImportDestination('');
-            }}>
-              {mediaCategories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
-            </select>
-          </label>
-          <label>Destination
-            <select value={importDestination} disabled={busy} onChange={(event) => setImportDestination(event.target.value)}>
-              <option value="">Racine (sans dossier)</option>
-              {mediaFolders.filter((folder) => folder.category === importCategory).map((folder) => (
-                <option key={folder.path} value={folder.path}>{folder.path}</option>
-              ))}
-            </select>
-          </label>
-          <label>{importMode === 'files' ? 'Choisir les fichiers' : 'Choisir le dossier'}
-            <input key={importMode} type="file" multiple disabled={busy}
-              {...(importMode === 'directory' ? { webkitdirectory: '' } : { accept: mediaCategories.find((category) => category.id === importCategory)?.accept })}
-              onChange={(event) => {
-                const files = Array.from(event.currentTarget.files ?? []);
-                event.currentTarget.value = '';
-                if (files.length) void importFiles(files, importCategory, importDestination, importMode === 'directory');
-              }} />
-          </label>
-        </div>
-      </section>}
+      {(importMode || localImport) && !busy && (
+        <ProjectImportDialog key={importMode ?? 'local'} initialMode={importMode ?? 'files'} location={location} folders={mediaFolders}
+          onClose={() => { setLocalImport(false); onCloseImport(); }}
+          onImport={(files, category, path, directory) => void importFiles(files, category, path, directory)} />
+      )}
       <ProjectExplorer location={location} folders={mediaFolders} media={media} selected={selected} busy={busy}
         onNavigate={setLocation} onCreate={addFolder}
-        onImport={(files, directory) => void importFiles(files, location.category, location.path, directory)}
+        onOpenImport={() => setLocalImport(true)} status={importing}
         onMove={(item, destination) => void moveFile(item, destination)}
         onEdit={(item) => onEdit(item, tracks)}
         onSelect={(ids, checked) => setSelected((previous) => checked
           ? [...new Set([...previous, ...ids])]
           : previous.filter((id) => !ids.includes(id)))} />
-      {importing && <p role="status">{importing}</p>}
       {errors.length > 0 && <ul className="error" role="alert">{errors.map((message, index) => <li key={index}>{message}</li>)}</ul>}
       <section className="batch-card">
         <h2>Générer les variantes</h2>
