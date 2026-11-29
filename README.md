@@ -70,14 +70,11 @@ FFmpeg, le serveur et les polices sont inclus, il n'y a rien d'autre à installe
 | Linux | `Monteur Vidéo-x.y.z.AppImage` | rendre exécutable puis double-clic |
 
 **Obtenir les installateurs** : la GitHub Action `.github/workflows/desktop.yml` les construit sur Windows, macOS et Linux
-à chaque push (onglet *Actions* → dernière exécution → *Artifacts*). Pour publier une version téléchargeable :
+à chaque push (onglet *Actions* → dernière exécution → *Artifacts*). Pour publier une version téléchargeable
+(page *Releases*, lien permanent), il suffit d'augmenter la version :
 
 ```bash
-git tag v0.1.0
-```
-
-```bash
-git push origin v0.1.0
+npm run release:patch
 ```
 
 Les fichiers apparaissent alors dans les *Releases* du dépôt.
@@ -93,7 +90,8 @@ Une fois l'application installée chez le client, **tes modifications lui arrive
    npm run release:patch
    ```
 
-   Cette commande passe la version de `0.1.0` à `0.1.1`, crée le commit et le tag `v0.1.1`, puis pousse le tout.
+   Cette commande passe la version de `0.1.1` à `0.1.2`, crée le commit et le pousse. GitHub voit que la version a changé :
+   il crée le tag `v0.1.2` et publie la Release tout seul.
    Pour une version plus importante : `npm run release:minor` (0.2.0) ou `npm run release:major` (1.0.0).
 3. GitHub construit les installateurs (~10 min) et les publie dans les *Releases*.
 4. Chez le client, l'application vérifie au démarrage (puis toutes les 6 h) s'il existe une nouvelle version,

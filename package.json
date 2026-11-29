@@ -16,9 +16,9 @@
     "dist:win": "npm run build && electron-builder --win",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:linux": "npm run build && electron-builder --linux",
-    "release:patch": "npm version patch -m \"Version %s\" && git push --follow-tags",
-    "release:minor": "npm version minor -m \"Version %s\" && git push --follow-tags",
-    "release:major": "npm version major -m \"Version %s\" && git push --follow-tags"
+    "release:patch": "npm version patch --no-git-tag-version && git commit -am \"Nouvelle version\" && git push",
+    "release:minor": "npm version minor --no-git-tag-version && git commit -am \"Nouvelle version\" && git push",
+    "release:major": "npm version major --no-git-tag-version && git commit -am \"Nouvelle version\" && git push"
   },
   "engines": {
     "node": ">=20"

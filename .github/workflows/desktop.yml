@@ -1,20 +1,22 @@
 # Construit l'application de bureau sur Windows (.exe), macOS (.dmg) et Linux (.AppImage).
 # Chaque système doit être construit sur lui-même : FFmpeg est téléchargé pour la machine qui compile.
-# Les installateurs sont disponibles dans l'onglet « Actions » (Artifacts) ;
-# Publier une version (et déclencher la mise à jour automatique chez les clients) :
-#   npm run release:patch   (0.1.0 -> 0.1.1)   ou release:minor / release:major
+#
+# - À chaque push : les installateurs sont disponibles dans l'onglet « Actions » (Artifacts).
+# - Quand la version de package.json change (ex. 0.1.1 -> 0.1.2) : une Release GitHub est
+#   publiée automatiquement (tag v0.1.2 créé par GitHub), ce qui déclenche la mise à jour
+#   automatique chez les clients. Pour publier : npm run release:patch (ou :minor / :major).
 name: Application de bureau
 
 on:
   workflow_dispatch:
   push:
     branches: ['**']
-    tags: ['v*']
     paths:
       - 'desktop/**'
       - 'server/**'
       - 'shared/**'
       - 'web/**'
+      - 'build/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/desktop.yml'
@@ -23,7 +25,28 @@ permissions:
   contents: write
 
 jobs:
+  # Version de package.json : déjà publiée ou nouvelle ?
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "La version $VERSION est déjà publiée."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "Nouvelle version $VERSION : elle sera publiée."
+          fi
+
   build:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +78,7 @@ jobs:
           # pas de certificat de signature : installateurs non signés
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+      # Installateurs + fichiers lus par la mise à jour automatique (latest*.yml, .blockmap)
       - uses: actions/upload-artifact@v4
         with:
           name: monteur-video-${{ runner.os }}
@@ -62,18 +86,37 @@ jobs:
             release/*.exe
             release/*.dmg
             release/*.AppImage
-          if-no-files-found: error
-
-      # Publication : installateurs + fichiers lus par la mise à jour automatique
-      # (latest.yml, latest-linux.yml… et les .blockmap pour les mises à jour partielles)
-      - name: Publication (tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          make_latest: true
-          files: |
-            release/*.exe
-            release/*.dmg
-            release/*.AppImage
             release/*.blockmap
             release/latest*.yml
+          if-no-files-found: error
+
+  # Une seule publication, une fois les trois systèmes construits
+  publish:
+    needs: [version, build]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release v${{ needs.version.outputs.version }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Monteur Vidéo ${{ needs.version.outputs.version }}
+          make_latest: true
+          body: |
+            ## Télécharger
+
+            | Système | Fichier |
+            | --- | --- |
+            | Windows (recommandé) | `monteur-video-setup-${{ needs.version.outputs.version }}.exe` |
+            | Windows sans installation | `monteur-video-portable-${{ needs.version.outputs.version }}.exe` |
+            | macOS (puces Apple) | `monteur-video-${{ needs.version.outputs.version }}-arm64.dmg` |
+            | Linux | `monteur-video-${{ needs.version.outputs.version }}.AppImage` |
+
+            Les applications ne sont pas signées : sous Windows, cliquer sur « Informations complémentaires » puis « Exécuter quand même » ; sous macOS, clic droit → Ouvrir.
+          files: dist/*
