@@ -15,7 +15,7 @@ export interface VariantResult {
   error?: string;
 }
 
-export function VariantResults({ results, pollError }: { results: VariantResult[]; pollError: string }) {
+export function VariantResults({ id, results, pollError }: { id: string; results: VariantResult[]; pollError: string }) {
   const [preview, setPreview] = useState<string | null>(null);
   const groups = new Map<string, VariantResult[]>();
   for (const result of results) {
@@ -25,7 +25,7 @@ export function VariantResults({ results, pollError }: { results: VariantResult[
   }
 
   return (
-    <section className="batch-card variant-results" aria-label="Variantes par vidéo">
+    <section id={id} className="batch-card variant-results" tabIndex={-1} aria-label="Variantes par vidéo">
       <div className="variant-section-heading">
         <h2>Variantes par vidéo</h2>
         <span className="muted" role="status">{results.filter(({ job }) => job?.status === 'done').length} sur {results.length} prêtes</span>
@@ -56,7 +56,7 @@ export function VariantResults({ results, pollError }: { results: VariantResult[
                 </dl>
                 {(error || job?.error) && <p className="error">{error ?? job?.error}</p>}
                 {job?.status === 'done' && <>
-                  {active && <video className="variant-player" controls preload="metadata" src={previewUrl(job.id)}
+                  {active && <video className="variant-player" controls autoPlay preload="metadata" src={previewUrl(job.id)}
                     aria-label={`Aperçu de ${video.name}, variante ${variant}`} />}
                   <div className="variant-actions">
                     <button type="button" aria-expanded={active} onClick={() => setPreview(active ? null : job.id)}>

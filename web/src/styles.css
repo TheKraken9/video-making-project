@@ -2034,11 +2034,9 @@ button.explorer-name:focus-visible { outline-offset: -3px; }
 .generation-panel { padding: 20px; }
 .generation-settings {
   display: grid;
-  grid-template-columns: minmax(190px, 0.75fr) minmax(0, 1.25fr);
+  grid-template-columns: minmax(140px, 205px) minmax(0, 1fr);
   gap: 20px;
 }
-.generation-text label + label { margin-top: 14px; }
-.generation-text textarea { width: 100%; }
 .generation-media .variant-join { margin-top: 0; }
 .generation-media input[type='radio'],
 .generation-media input[type='checkbox'],
@@ -2056,9 +2054,6 @@ button.explorer-name:focus-visible { outline-offset: -3px; }
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
-@media (max-width: 760px) {
-  .generation-settings { grid-template-columns: minmax(0, 1fr); }
-}
 
 /* La timeline garde ses repères compacts pour laisser de la place à la vidéo. */
 .sidebar .panel h3 {
@@ -2075,4 +2070,54 @@ button.explorer-name:focus-visible { outline-offset: -3px; }
 .variant-group summary:hover, .archive-source li:hover { background: var(--hover-bg); }
 @media (prefers-reduced-motion: reduce) {
   button, .button { transition: none; }
+}
+
+.generation-label {
+  display: block;
+  margin-bottom: 6px;
+}
+.generation-bank-actions, .generation-automatic {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.generation-bank > p {
+  margin: 8px 0 0;
+}
+.generation-bank > label {
+  margin-top: 10px;
+}
+.generation-automatic {
+  gap: 8px 18px;
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: var(--font-compact);
+}
+.generation-automatic strong {
+  color: var(--text);
+  margin-inline-end: 4px;
+}
+.generation-advanced {
+  margin: 15px 0 0;
+}
+.generation-advanced summary {
+  width: fit-content;
+  padding-block: 5px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.generation-advanced summary:hover, .generation-advanced[open] summary {
+  color: var(--text);
+}
+.generation-advanced .generation-media {
+  padding-top: 8px;
+}
+.generation-advanced .variant-join {
+  margin-top: 14px;
+}
+.variant-results { scroll-margin-top: 16px; }
+.variant-caption { white-space: pre-line; }
+@media (max-width: 620px) {
+  .generation-settings { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }

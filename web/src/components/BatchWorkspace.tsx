@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { FILTER_PRESETS } from '../../../shared/filters.js';
 import { createGeneration, createMediaFolder, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, startRender, uploadMedia } from '../api';
 import { emptyProject, newText } from '../projectDefaults';
 import { renderProjectTexts } from '../textRender';
+import { createPublicationRun, parsePublicationBanks, type PublicationBank } from '../publications.js';
 import { ProjectExplorer, type ExplorerLocation } from './ProjectExplorer';
 import { ProjectImportDialog, type ProjectImportMode } from './ProjectImportDialog';
 import { VariantResults, type VariantResult } from './VariantResults';
@@ -16,6 +17,19 @@ function shuffle<T>(items: T[]) {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
+}
+
+// Chaque ressource est utilisée une fois par tirage avant de remélanger le lot.
+function* drawMedia(items: Media[]): Generator<Media, undefined, unknown> {
+  let previous: Media | undefined;
+  while (items.length) {
+    const cycle = shuffle(items);
+    if (cycle.length > 1 && cycle[0] === previous) [cycle[0], cycle[1]] = [cycle[1], cycle[0]];
+    for (const item of cycle) {
+      previous = item;
+      yield item;
+    }
+  }
 }
 
 export type { ProjectImportMode } from './ProjectImportDialog';
@@ -84,6 +98,12 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
   const [selected, setSelected] = useState<string[]>([]);
   const [count, setCount] = useState('5');
   const [captions, setCaptions] = useState('');
+  const [banks, setBanks] = useState<PublicationBank[]>([]);
+  const [bankIndex, setBankIndex] = useState(0);
+  const [bankError, setBankError] = useState('');
+  const [readingBank, setReadingBank] = useState(false);
+  const bankInput = useRef<HTMLInputElement>(null);
+  const resultsId = useId();
   const [endingBefore, setEndingBefore] = useState(false);
   const [keepSourceAudio, setKeepSourceAudio] = useState(true);
   const [keepEndingAudio, setKeepEndingAudio] = useState(true);
@@ -102,7 +122,10 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
   const tracks = media?.filter((item) => item.folder === 'music') ?? [];
   const variants = Number(count);
   const validCount = Number.isInteger(variants) && variants >= 1 && variants <= filters.length;
-  const busy = importing !== '' || submitting;
+  const bank = banks[bankIndex];
+  const exportCount = validCount ? selected.length * variants : 0;
+  const enoughCaptions = !bank || bank.total >= BigInt(exportCount);
+  const busy = importing !== '' || submitting || readingBank;
   const running = results.some((item) => item.job?.status === 'queued' || item.job?.status === 'running');
 
   useEffect(() => {
@@ -210,7 +233,21 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
     setLocation({ category: folder, path: importedRoot ?? destination });
   }
 
+  async function importBank(file: File) {
+    setReadingBank(true);
+    setBankError('');
+    try {
+      setBanks(parsePublicationBanks(await file.text(), file.name));
+      setBankIndex(0);
+    } catch (err) {
+      setBankError((err as Error).message);
+    } finally {
+      setReadingBank(false);
+    }
+  }
+
   async function generate() {
+    if (!exportCount || !enoughCaptions || busy || running) return;
     setSubmitting(true);
     setResults([]);
     setPollError('');
@@ -218,7 +255,9 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
     setArchivePath('');
     const selectedSources = sources.filter((item) => selected.includes(item.id));
     let generation;
+    let publicationRun;
     try {
+      publicationRun = bank ? createPublicationRun(bank, 'random') : undefined;
       generation = await createGeneration(selectedSources.map((item) => item.id), variants);
       setArchivePath(`${generation.day} / ${generation.name}`);
     } catch (e) {
@@ -228,21 +267,22 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
     }
     const lines = captions.split('\n').map((line) => line.trim()).filter(Boolean);
 
-    function chooseTrack(choice: string, index: number) {
-      return choice === 'rotate' && tracks.length
-        ? tracks[index % tracks.length]
-        : tracks.find((track) => track.id === choice);
+    function trackPicker(choice: string) {
+      const draw = drawMedia(tracks);
+      const fixed = tracks.find((track) => track.id === choice);
+      return () => choice === 'rotate' ? draw.next().value : fixed;
     }
 
     for (const video of selectedSources) {
-      let shuffled: Media[] = [];
+      const drawEnding = drawMedia(endings);
+      const drawSourceTrack = trackPicker(sourceTrack);
+      const drawEndingTrack = trackPicker(endingTrack);
       for (let index = 0; index < variants; index++) {
-        if (endings.length && index % endings.length === 0) shuffled = shuffle(endings);
-        const ending = shuffled.length ? shuffled[index % shuffled.length] : undefined;
-        const track = chooseTrack(sourceTrack, index);
-        const alternateTrack = ending ? chooseTrack(endingTrack, index) : undefined;
+        const ending: Media | undefined = drawEnding.next().value;
+        const track = drawSourceTrack();
+        const alternateTrack = ending ? drawEndingTrack() : undefined;
         const variant = index + 1;
-        const caption = lines[index] ?? `${video.name.replace(/\.[^.]+$/, '')} · Variante ${variant}`;
+        const caption = publicationRun?.next()?.text ?? lines[index] ?? `${video.name.replace(/\.[^.]+$/, '')} · Variante ${variant}`;
         const project = emptyProject(video.duration);
         project.filter.preset = filters[index].id;
         project.originalVolume = keepSourceAudio ? 1 : 0;
@@ -287,16 +327,45 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
       <section className="batch-card generation-panel">
         <h2>Générer les variantes</h2>
         <div className="generation-settings">
-          <div className="generation-text">
-            <label>Nombre de variantes par vidéo
-              <input type="number" min={1} max={filters.length} value={count} disabled={busy} onChange={(e) => setCount(e.target.value)} />
-            </label>
-            <label>Textes à afficher (facultatif, un par variante)
-              <textarea rows={4} value={captions} disabled={busy} onChange={(e) => setCaptions(e.target.value)} />
-            </label>
-            <p className="hint">Les textes manquants sont générés à partir du nom de la vidéo. Chaque variante reçoit un filtre différent.</p>
+          <label>Nombre de variantes par vidéo
+            <input type="number" min={1} max={filters.length} value={count} disabled={busy} aria-invalid={!validCount}
+              onChange={(event) => setCount(event.target.value)} />
+            {!validCount && <span className="error">Entre un nombre entier entre 1 et {filters.length}.</span>}
+          </label>
+          <div className="generation-bank">
+            <span className="generation-label">Textes des variantes <span className="muted">(facultatif)</span></span>
+            <div className="generation-bank-actions">
+              <button type="button" disabled={busy} onClick={() => bankInput.current?.click()}>
+                {readingBank ? 'Lecture du fichier…' : bank ? 'Changer le fichier JSON' : 'Importer un JSON'}
+              </button>
+              {bank && <button type="button" className="ghost" disabled={busy} onClick={() => { setBanks([]); setBankIndex(0); setBankError(''); }}>Retirer</button>}
+            </div>
+            <input ref={bankInput} type="file" accept=".json,application/json" hidden onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (file) void importBank(file);
+            }} />
+            {banks.length > 1 && <label>Banque de textes
+              <select value={bankIndex} disabled={busy} onChange={(event) => setBankIndex(Number(event.target.value))}>
+                {banks.map((item, index) => <option key={index} value={index}>{item.name}</option>)}
+              </select>
+            </label>}
+            {bank && <p className="hint">{bank.name} · {bank.total.toLocaleString('fr-FR')} combinaisons disponibles</p>}
+            {bankError && <p className="error" role="alert">{bankError}</p>}
+            {!enoughCaptions && <p className="error" role="alert">Il faut au moins {exportCount.toLocaleString('fr-FR')} combinaisons pour effectuer le tirage de ce lot sans répétition.</p>}
           </div>
+        </div>
+        <div className="generation-automatic">
+          <span><strong>Musique</strong> {sourceTrack === 'rotate' ? (tracks.length ? 'Tirée au hasard' : keepSourceAudio ? 'Audio d’origine' : 'Silence') : sourceTrack ? 'Piste choisie' : 'Aucune piste ajoutée'}</span>
+          <span><strong>Raccord</strong> {endings.length ? (endingBefore ? 'Vidéo associée au début' : 'Vidéo associée à la fin') : 'Vidéo source seule'}</span>
+          <span><strong>Textes</strong> {bank ? 'Tirés dans la banque JSON' : captions.trim() ? 'Saisie manuelle' : 'Générés depuis le nom de la source'}</span>
+        </div>
+        <details className="generation-advanced">
+          <summary>Options avancées</summary>
           <div className="generation-media">
+            <label>Textes saisis à la main (un par variante)
+              <textarea rows={3} value={captions} disabled={busy || Boolean(bank)} onChange={(event) => setCaptions(event.target.value)} />
+            </label>
             <fieldset className="variant-join" disabled={busy || !endings.length}>
               <legend>Ordre des clips</legend>
               <label><input type="radio" name={`join-${id}`} checked={!endingBefore} onChange={() => setEndingBefore(false)} /> Source → Vidéo associée</label>
@@ -313,16 +382,19 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
               (sourceTrack === 'rotate' || Boolean(endings.length && endingTrack === 'rotate')) &&
               <p className="hint">Les pistes sont réutilisées quand il y a plus de variantes que de musiques.</p>}
           </div>
-        </div>
+        </details>
         <footer className="generation-actions">
-          <span className="muted">{selected.length ? `${selected.length} vidéo(s) sélectionnée(s)` : 'Sélectionne les vidéos sources à traiter.'}</span>
-          <button className="primary" disabled={busy || running || !selected.length || !validCount} onClick={() => void generate()}>
-            {submitting ? 'Envoi des variantes…' : running ? 'Rendus en cours…' : `Générer ${validCount ? selected.length * variants : ''} exports`}
-          </button>
+          <span className="muted">{selected.length ? `${selected.length} vidéo${selected.length === 1 ? ' sélectionnée' : 's sélectionnées'}` : 'Sélectionne les vidéos sources à traiter.'}</span>
+          <div className="generation-bank-actions">
+            {results.some((item) => item.job?.status === 'done') && <a className="button" href={`#${resultsId}`}>Voir les variantes</a>}
+            <button className="primary" disabled={busy || running || !exportCount || !enoughCaptions} onClick={() => void generate()}>
+              {submitting ? 'Envoi des variantes…' : running ? 'Rendus en cours…' : exportCount ? `Générer ${exportCount} export${exportCount === 1 ? '' : 's'}` : 'Générer les variantes'}
+            </button>
+          </div>
         </footer>
       </section>
       {archivePath && <p className="generation-path">Dossier d’export <strong>{archivePath}</strong></p>}
-      {results.length > 0 && <VariantResults results={results} pollError={pollError} />}
+      {results.length > 0 && <VariantResults id={resultsId} results={results} pollError={pollError} />}
     </>
   );
 }
@@ -342,7 +414,7 @@ function ClipAudio({ title, keepAudio, onKeepAudio, track, onTrack, tracks, disa
     <label>Musique ajoutée
       <select value={tracks.length ? track : ''} disabled={!tracks.length} onChange={(event) => onTrack(event.target.value)}>
         <option value="">Aucune</option>
-        <option value="rotate">Alterner les pistes par variante</option>
+        <option value="rotate">Tirer une piste au hasard</option>
         {tracks.map((item) => <option key={item.id} value={item.id}>
           {item.folderPath ? `${item.folderPath} / ${item.name}` : item.name}
         </option>)}
