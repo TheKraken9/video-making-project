@@ -2121,3 +2121,17 @@ button.explorer-name:focus-visible { outline-offset: -3px; }
 @media (max-width: 620px) {
   .generation-settings { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
+
+.explorer-sort {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--font-compact);
+}
+
+.explorer-sort select {
+  padding: 5px 8px;
+  font-size: inherit;
+}

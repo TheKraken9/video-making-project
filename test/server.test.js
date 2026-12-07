@@ -466,6 +466,34 @@ describe('rendu réel avec FFmpeg', () => {
 
   });
 
+  test('renomme une arborescence et ses médias sans changer les identifiants, après redémarrage', async (t) => {
+    const collection = '/api/projects/bibliotheque';
+    const jsonRequest = (endpoint, method, body) => fetch(url + collection + endpoint, {
+      method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    for (const path of ['Lots/Jour 1', 'Autre']) {
+      assert.equal((await jsonRequest('/folders', 'POST', { category: 'sources', path })).status, 200);
+    }
+    const item = await uploadFile('in.mp4', collection + '/media/sources?path=Lots%2FJour%201');
+    assert.equal((await jsonRequest('/folders', 'PATCH', { category: 'sources', path: 'Lots', name: 'Autre' })).status, 409);
+    const renamed = await jsonRequest('/folders', 'PATCH', { category: 'sources', path: 'Lots', name: 'Rushes' });
+    assert.equal(renamed.status, 200);
+    assert.equal((await renamed.json()).path, 'Rushes');
+    const update = await jsonRequest(`/media/${item.id}`, 'PATCH', { name: 'Caméra A.mp4' });
+    assert.equal(update.status, 200);
+    assert.deepEqual(await update.json(), { ...item, name: 'Caméra A.mp4', folderPath: 'Rushes/Jour 1' });
+
+    const restarted = (await createApp({ dataDir: path.join(dir, '.config', 'data') })).listen(0);
+    t.after(() => restarted.close());
+    const baseUrl = `http://localhost:${restarted.address().port}`;
+    const folders = await (await fetch(baseUrl + collection + '/folders')).json();
+    assert.deepEqual(folders.filter((folder) => folder.category === 'sources').map(({ path }) => path).sort(), ['Autre', 'Rushes', 'Rushes/Jour 1']);
+    const media = await (await fetch(baseUrl + collection + '/media')).json();
+    assert.deepEqual(media.find(({ id }) => id === item.id), { ...item, name: 'Caméra A.mp4', folderPath: 'Rushes/Jour 1' });
+    const file = await fetch(baseUrl + `/api/media/${item.id}`);
+    assert.deepEqual(Buffer.from(await file.arrayBuffer()), readFileSync(path.join(dir, 'in.mp4')));
+  });
+
   test('archive les originaux et les variantes dans des générations distinctes, encore lisibles après redémarrage', async (t) => {
     const mediaEndpoint = '/api/projects/bibliotheque/media/sources';
     const first = await uploadFile('in.mp4', mediaEndpoint);

@@ -75,6 +75,22 @@ export async function moveProjectMedia(id: string, mediaId: string, folderPath: 
   }));
 }
 
+export async function renameProjectMedia(id: string, mediaId: string, name: string): Promise<Media> {
+  return json(await fetch(`/api/projects/${id}/media/${mediaId}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  }));
+}
+
+export async function renameMediaFolder(id: string, category: ProjectFolder, path: string, name: string): Promise<{ path: string; folders: MediaFolder[] }> {
+  return json(await fetch(`/api/projects/${id}/folders`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ category, path, name }),
+  }));
+}
+
 export const mediaUrl = (id: string) => `/api/media/${id}`;
 export const previewUrl = (jobId: string) => `/api/jobs/${jobId}/preview`;
 export const downloadUrl = (jobId: string) => `/api/jobs/${jobId}/download`;

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FILTER_PRESETS } from '../../../shared/filters.js';
-import { createGeneration, createMediaFolder, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, startRender, uploadMedia } from '../api';
+import { createGeneration, createMediaFolder, getJobStatuses, listMediaFolders, listProjectMedia, listProjects, moveProjectMedia, renameMediaFolder, renameProjectMedia, startRender, uploadMedia } from '../api';
 import { emptyProject, newText } from '../projectDefaults';
 import { renderProjectTexts } from '../textRender';
 import { createPublicationRun, parsePublicationBanks, type PublicationBank } from '../publications.js';
@@ -118,6 +118,9 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
   const [pollError, setPollError] = useState('');
 
   const sources = media?.filter((item) => item.folder === 'sources') ?? [];
+  const folderSources = location.category === 'sources' && location.path
+    ? sources.filter((item) => item.folderPath === location.path || item.folderPath?.startsWith(`${location.path}/`))
+    : [];
   const endings = media?.filter((item) => item.folder === 'endings') ?? [];
   const tracks = media?.filter((item) => item.folder === 'music') ?? [];
   const variants = Number(count);
@@ -192,6 +195,29 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
     }
   }
 
+  async function renameItem(target: { item: Media } | { path: string }, name: string) {
+    setImporting('Renommage…');
+    try {
+      if ('item' in target) {
+        const updated = await renameProjectMedia(id, target.item.id, name);
+        setMedia((items) => items?.map((item) => item.id === updated.id ? updated : item) ?? null);
+      } else {
+        const { path, folders } = await renameMediaFolder(id, location.category, target.path, name);
+        setMediaFolders(folders);
+        setMedia((items) => items?.map((item) => {
+          const oldPath = item.folderPath ?? '';
+          if (item.folder !== location.category || (oldPath !== target.path && !oldPath.startsWith(`${target.path}/`))) return item;
+          return { ...item, folderPath: path + oldPath.slice(target.path.length) };
+        }) ?? null);
+      }
+      return null;
+    } catch (err) {
+      return (err as Error).message;
+    } finally {
+      setImporting('');
+    }
+  }
+
   async function moveFile(item: Media, destination: string) {
     setImporting('Déplacement du fichier…');
     setErrors([]);
@@ -246,14 +272,18 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
     }
   }
 
-  async function generate() {
-    if (!exportCount || !enoughCaptions || busy || running) return;
+  async function generate(selectedSources: Media[]) {
+    if (!validCount || !selectedSources.length || busy || running) return;
+    const total = selectedSources.length * variants;
+    if (bank && bank.total < BigInt(total)) {
+      setErrors([`La banque JSON doit contenir au moins ${total.toLocaleString('fr-FR')} combinaisons pour ce lot.`]);
+      return;
+    }
     setSubmitting(true);
     setResults([]);
     setPollError('');
     setErrors([]);
     setArchivePath('');
-    const selectedSources = sources.filter((item) => selected.includes(item.id));
     let generation;
     let publicationRun;
     try {
@@ -316,7 +346,9 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
           onImport={(files, category, path, directory) => void importFiles(files, category, path, directory)} />
       )}
       <ProjectExplorer location={location} folders={mediaFolders} media={media} selected={selected} busy={busy}
-        onNavigate={setLocation} onCreate={addFolder}
+        onNavigate={setLocation} onCreate={addFolder} onRename={renameItem}
+        folderSourceCount={folderSources.length} canRegenerate={validCount && !running}
+        onRegenerate={() => void generate(folderSources)}
         onOpenImport={() => setLocalImport(true)} status={importing}
         onMove={(item, destination) => void moveFile(item, destination)}
         onEdit={(item) => onEdit(item, tracks)}
@@ -387,7 +419,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport }: Project
           <span className="muted">{selected.length ? `${selected.length} vidéo${selected.length === 1 ? ' sélectionnée' : 's sélectionnées'}` : 'Sélectionne les vidéos sources à traiter.'}</span>
           <div className="generation-bank-actions">
             {results.some((item) => item.job?.status === 'done') && <a className="button" href={`#${resultsId}`}>Voir les variantes</a>}
-            <button className="primary" disabled={busy || running || !exportCount || !enoughCaptions} onClick={() => void generate()}>
+            <button className="primary" disabled={busy || running || !exportCount || !enoughCaptions} onClick={() => void generate(sources.filter((item) => selected.includes(item.id)))}>
               {submitting ? 'Envoi des variantes…' : running ? 'Rendus en cours…' : exportCount ? `Générer ${exportCount} export${exportCount === 1 ? '' : 's'}` : 'Générer les variantes'}
             </button>
           </div>

@@ -22,6 +22,10 @@ interface Props {
   busy: boolean;
   onNavigate: (location: ExplorerLocation) => void;
   onCreate: (name: string) => Promise<string | null>;
+  onRename: (target: { item: Media } | { path: string }, name: string) => Promise<string | null>;
+  folderSourceCount: number;
+  canRegenerate: boolean;
+  onRegenerate: () => void;
   onOpenImport: () => void;
   status: string;
   onSelect: (ids: string[], checked: boolean) => void;
@@ -33,8 +37,9 @@ const folderName = (path: string) => path.split('/').at(-1) ?? '';
 const parentPath = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const byName = (left: string, right: string) => left.localeCompare(right, 'fr', { numeric: true });
 
-export function ProjectExplorer({ location, folders, media, selected, busy, onNavigate, onCreate, onOpenImport, status, onSelect, onMove, onEdit }: Props) {
-  const [creating, setCreating] = useState(false);
+export function ProjectExplorer({ location, folders, media, selected, busy, onNavigate, onCreate, onRename, folderSourceCount, canRegenerate, onRegenerate, onOpenImport, status, onSelect, onMove, onEdit }: Props) {
+  const [naming, setNaming] = useState<'create' | { item: Media } | { path: string } | null>(null);
+  const [sort, setSort] = useState('name-asc');
   const [name, setName] = useState('');
   const [folderError, setFolderError] = useState<string | null>(null);
   const [moving, setMoving] = useState<Media | null>(null);
@@ -48,44 +53,50 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
     siblings.push(path);
     pathsByParent.set(parent, siblings);
   }
-  const children = pathsByParent.get(location.path) ?? [];
+  const children = [...(pathsByParent.get(location.path) ?? [])];
+  if (sort === 'name-desc') children.reverse();
 
   function treePaths(parent: string): string[] {
     return (pathsByParent.get(parent) ?? []).flatMap((path) => [path, ...treePaths(path)]);
   }
   const items = media.filter((item) => item.folder === category.id && (item.folderPath ?? '') === location.path)
-    .sort((left, right) => byName(left.name, right.name));
+    .sort((left, right) => {
+      if (sort === 'duration-asc') return left.duration - right.duration || byName(left.name, right.name);
+      if (sort === 'duration-desc') return right.duration - left.duration || byName(left.name, right.name);
+      return sort === 'name-desc' ? byName(right.name, left.name) : byName(left.name, right.name);
+    });
   const isSource = category.id === 'sources';
   const selectedIds = new Set(selected);
   const parts = location.path ? location.path.split('/') : [];
   const allSelected = items.length > 0 && items.every((item) => selectedIds.has(item.id));
 
   function navigate(path: string) {
-    setCreating(false);
+    setNaming(null);
     setName('');
     onNavigate({ category: category.id, path });
   }
 
   return (
     <section className="project-explorer" aria-label="Explorateur de médias">
-      {creating && <ProjectDialog title="Nouveau dossier" subtitle={[category.label, location.path].filter(Boolean).join(' / ')}
-        onClose={() => { if (!busy) { setCreating(false); setName(''); } }}>
+      {naming && <ProjectDialog title={naming === 'create' ? 'Nouveau dossier' : 'Renommer'}
+        subtitle={naming === 'create' ? [category.label, location.path].filter(Boolean).join(' / ') : undefined}
+        onClose={() => { if (!busy) { setNaming(null); setName(''); } }}>
         <form onSubmit={async (event) => {
           event.preventDefault();
-          const error = await onCreate(name);
+          const error = await (naming === 'create' ? onCreate(name) : onRename(naming, name));
           setFolderError(error);
-          if (!error) { setCreating(false); setName(''); }
+          if (!error) { setNaming(null); setName(''); }
         }}>
           <div className="project-dialog-body">
-            <label>Nom du dossier
+            <label>{naming !== 'create' && 'item' in naming ? 'Nom du fichier' : 'Nom du dossier'}
               <input type="text" value={name} disabled={busy} maxLength={255} autoFocus required
                 aria-invalid={Boolean(folderError)} onChange={(event) => { setName(event.target.value); setFolderError(null); }} />
             </label>
             {folderError && <p className="error" role="alert">{folderError}</p>}
           </div>
           <footer className="project-dialog-footer">
-            <button type="button" className="ghost" disabled={busy} onClick={() => { setCreating(false); setName(''); }}>Annuler</button>
-            <button type="submit" className="primary" disabled={busy || !name.trim()}>Créer le dossier</button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => { setNaming(null); setName(''); }}>Annuler</button>
+            <button type="submit" className="primary" disabled={busy || !name.trim()}>{naming === 'create' ? 'Créer le dossier' : 'Enregistrer'}</button>
           </footer>
         </form>
       </ProjectDialog>}
@@ -114,8 +125,10 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
       <div className="explorer-commands">
         <h2>Médias</h2>
         <div className="explorer-toolbar-actions">
-          <button type="button" disabled={busy} onClick={() => { setFolderError(null); setCreating(true); }}>＋ Nouveau dossier</button>
+          <button type="button" disabled={busy} onClick={() => { setFolderError(null); setName(''); setNaming('create'); }}>＋ Nouveau dossier</button>
           <button type="button" className="primary" disabled={busy} onClick={onOpenImport}>Importer…</button>
+          {folderSourceCount > 0 && <button type="button" disabled={busy || !canRegenerate}
+            title={`${folderSourceCount} vidéo(s) dans ce dossier et ses sous-dossiers`} onClick={onRegenerate}>Régénérer ce dossier</button>}
         </div>
       </div>
       <nav className="explorer-address" aria-label="Emplacement du dossier">
@@ -130,6 +143,14 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
               aria-current={index === parts.length - 1 ? 'location' : undefined}>{part}</button>
           </span>
         ))}
+        <label className="explorer-sort">Trier par
+          <select value={sort} onChange={(event) => setSort(event.target.value)}>
+            <option value="name-asc">Nom · A–Z</option>
+            <option value="name-desc">Nom · Z–A</option>
+            <option value="duration-asc">Durée croissante</option>
+            <option value="duration-desc">Durée décroissante</option>
+          </select>
+        </label>
       </nav>
       <div className="explorer-body">
         <nav className="explorer-tree" aria-label="Dossiers de médias">
@@ -137,7 +158,7 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
             const active = entry.id === category.id;
             return <div className="explorer-branch" key={entry.id}>
               <button type="button" className="ghost explorer-tree-item" disabled={busy} aria-current={active && !location.path ? 'location' : undefined}
-                onClick={() => { setCreating(false); setName(''); onNavigate({ category: entry.id, path: '' }); }}>
+                onClick={() => { setNaming(null); setName(''); onNavigate({ category: entry.id, path: '' }); }}>
                 <span aria-hidden="true">{active ? '⌄' : '›'}</span>{entry.label}
               </button>
               {active && treePaths('').map((path) => (
@@ -165,7 +186,9 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
                   <td><button type="button" className="explorer-name" disabled={busy} onClick={() => navigate(path)}>
                     <span className="explorer-folder-icon" aria-hidden="true" /><span>{folderName(path)}</span>
                   </button></td>
-                  <td>Dossier</td><td>—</td><td />
+                  <td>Dossier</td><td>—</td>
+                  <td><button type="button" className="ghost small" aria-label={`Renommer le dossier ${folderName(path)}`} disabled={busy}
+                    onClick={() => { setFolderError(null); setName(folderName(path)); setNaming({ path }); }}>Renommer</button></td>
                 </tr>)}
                 {items.map((item) => <tr key={item.id}>
                   <td><label className="explorer-name">{isSource && <input type="checkbox" checked={selectedIds.has(item.id)} disabled={busy}
@@ -174,6 +197,8 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
                   <td>{formatTime(item.duration)}</td>
                   <td><div className="explorer-file-actions">
                     {isSource && <button type="button" className="ghost" onClick={() => onEdit(item)}>Monter</button>}
+                    <button type="button" className="ghost small" aria-label={`Renommer ${item.name}`} disabled={busy}
+                      onClick={() => { setFolderError(null); setName(item.name); setNaming({ item }); }}>Renommer</button>
                     <button type="button" className="ghost small" aria-label={`Déplacer ${item.name}`}
                       disabled={busy || !paths.length} onClick={() => { setDestination(null); setMoving(item); }}>Déplacer</button>
                   </div></td>
