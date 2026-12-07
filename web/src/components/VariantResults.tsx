@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { downloadUrl, previewUrl } from '../api';
+import { downloadUrl } from '../api';
 import type { Job, Media } from '../types';
 
 export interface VariantResult {
@@ -7,7 +6,6 @@ export interface VariantResult {
   ending?: Media;
   endingBefore: boolean;
   track?: Media;
-  endingTrack?: Media;
   caption: string;
   filter: string;
   variant: number;
@@ -15,61 +13,58 @@ export interface VariantResult {
   error?: string;
 }
 
-export function VariantResults({ id, results, pollError }: { id: string; results: VariantResult[]; pollError: string }) {
-  const [preview, setPreview] = useState<string | null>(null);
+export function VariantResults({ results, pollError, activeId, onPreview }: {
+  results: VariantResult[];
+  pollError: string;
+  activeId?: string;
+  onPreview: (result: VariantResult) => void;
+}) {
   const groups = new Map<string, VariantResult[]>();
   for (const result of results) {
     const group = groups.get(result.video.id) ?? [];
     group.push(result);
     groups.set(result.video.id, group);
   }
+  const ready = results.filter(({ job }) => job?.status === 'done').length;
 
-  return (
-    <section id={id} className="batch-card variant-results" tabIndex={-1} aria-label="Variantes par vidéo">
-      <div className="variant-section-heading">
-        <h2>Variantes par vidéo</h2>
-        <span className="muted" role="status">{results.filter(({ job }) => job?.status === 'done').length} sur {results.length} prêtes</span>
-      </div>
-      {pollError && <p className="error">{pollError}</p>}
-      {[...groups.values()].map((group) => (
-        <details key={group[0].video.id} className="variant-group" open>
-          <summary>
-            <strong>{group[0].video.name}</strong>
-            <span className="muted">{group.length} variante{group.length === 1 ? '' : 's'}</span>
-          </summary>
-          <div className="variant-grid">
-            {group.map(({ video, ending, endingBefore, track, endingTrack, variant, job, error, caption, filter }) => {
-              const active = job?.id === preview;
-              const status = error || job?.status === 'error' ? 'Échec'
-                : job?.status === 'done' ? 'Prête'
-                  : job?.status === 'running' ? `${Math.round(job.progress * 100)} %` : 'En attente';
-              return <article className="variant-card" key={variant}>
-                <header><h3>Variante {variant}</h3><span className={status === 'Échec' ? 'error' : 'muted'}>{status}</span></header>
-                <p className="variant-caption">{caption}</p>
-                <dl>
-                  <div><dt>Filtre</dt><dd>{filter}</dd></div>
-                  {ending && <div><dt>Ordre</dt><dd>{endingBefore
-                    ? `${ending.name} → ${video.name}`
-                    : `${video.name} → ${ending.name}`}</dd></div>}
-                  {track && <div><dt>Musique source</dt><dd>{track.name}</dd></div>}
-                  {endingTrack && <div><dt>Musique associée</dt><dd>{endingTrack.name}</dd></div>}
-                </dl>
-                {(error || job?.error) && <p className="error">{error ?? job?.error}</p>}
-                {job?.status === 'done' && <>
-                  {active && <video className="variant-player" controls autoPlay preload="metadata" src={previewUrl(job.id)}
-                    aria-label={`Aperçu de ${video.name}, variante ${variant}`} />}
-                  <div className="variant-actions">
-                    <button type="button" aria-expanded={active} onClick={() => setPreview(active ? null : job.id)}>
-                      {active ? 'Fermer l’aperçu' : 'Voir la vidéo'}
-                    </button>
-                    <a className="button primary" href={downloadUrl(job.id)} download>Télécharger</a>
-                  </div>
-                </>}
-              </article>;
-            })}
-          </div>
-        </details>
-      ))}
-    </section>
-  );
+  return <section className="montage-card montage-variants" aria-label="Variantes par vidéo">
+    <header><h2>Variantes</h2>{results.length > 0 && <span role="status">{ready} sur {results.length} prêtes</span>}</header>
+    {!results.length && <p className="hint">Les vidéos générées apparaîtront ici.</p>}
+    {pollError && <p className="error">{pollError}</p>}
+    {[...groups.values()].map((group) => (
+      <details key={group[0].video.id} className="montage-variant-group" open>
+        <summary title={group[0].video.name}>{group[0].video.name}</summary>
+        <ul>
+          {group.map((result) => {
+            const { variant, job, error } = result;
+            const status = error || job?.status === 'error' ? 'Échec'
+              : job?.status === 'done' ? 'Prête'
+                : job?.status === 'running' ? `${Math.round(job.progress * 100)} %` : 'En attente';
+            return <li key={variant}>
+              <button type="button" className="montage-variant-item" disabled={job?.status !== 'done'}
+                aria-current={job && job.id === activeId ? 'true' : undefined}
+                onClick={() => onPreview(result)}>
+                <strong>Variante {variant}</strong><span>{status}</span>
+              </button>
+              {(error || job?.error) && <p className="error">{error ?? job?.error}</p>}
+            </li>;
+          })}
+        </ul>
+      </details>
+    ))}
+  </section>;
+}
+
+export function VariantDetails({ result }: { result: VariantResult }) {
+  return <section className="montage-card variant-details" aria-label="Réglages de la variante">
+    <header><h2>Variante {result.variant}</h2></header>
+    <dl>
+      <dt>Source</dt><dd>{result.video.name}</dd>
+      <dt>Texte</dt><dd>{result.caption}</dd>
+      <dt>Filtre</dt><dd>{result.filter}</dd>
+      <dt>Musique</dt><dd>{result.track?.name ?? 'Aucune piste ajoutée'}</dd>
+      {result.ending && <><dt>Clip associé</dt><dd>{result.ending.name} · {result.endingBefore ? 'au début' : 'à la fin'}</dd></>}
+    </dl>
+    {result.job && <a className="button primary" href={downloadUrl(result.job.id)} download>Télécharger</a>}
+  </section>;
 }

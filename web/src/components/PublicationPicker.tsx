@@ -1,5 +1,5 @@
 import { useId, useState, useSyncExternalStore } from 'react';
-import { createPublicationRun, parsePublicationBanks, publicationTxtLine, type PublicationBank, type PublicationOrder } from '../publications.js';
+import { createPublicationRun, parsePublicationBanks, publicationTxtLine, type PublicationBank, type PublicationOrder } from '../../../shared/publications.js';
 
 interface LoadedBank {
   bank: PublicationBank;

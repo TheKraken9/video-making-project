@@ -466,6 +466,28 @@ describe('rendu réel avec FFmpeg', () => {
 
   });
 
+  test('conserve les ressources TXT et JSON de la bibliothèque après redémarrage', async (t) => {
+    const endpoint = '/api/projects/bibliotheque/media';
+    async function uploadText(name, content) {
+      const form = new FormData();
+      form.append('file', new Blob([content]), name);
+      return fetch(url + endpoint + '/texts', { method: 'POST', body: form });
+    }
+    const txt = await uploadText('phrases.txt', 'Premier texte');
+    const json = await uploadText('banque.json', '{"accroches":["Second texte"]}');
+    assert.equal(txt.status, 200);
+    assert.equal(json.status, 200);
+    const records = await Promise.all([txt.json(), json.json()]);
+    assert.deepEqual(records.map(({ kind, textFormat }) => [kind, textFormat]), [['text', 'txt'], ['text', 'json']]);
+    assert.equal((await uploadText('mauvais.json', '{}')).status, 400);
+    const restarted = (await createApp({ dataDir: path.join(dir, '.config', 'data') })).listen(0);
+    t.after(() => restarted.close());
+    const baseUrl = `http://localhost:${restarted.address().port}`;
+    const list = await (await fetch(baseUrl + endpoint)).json();
+    assert.deepEqual(list.filter((item) => item.folder === 'texts').map((item) => item.id).sort(), records.map((item) => item.id).sort());
+    assert.equal(await (await fetch(baseUrl + `/api/media/${records[0].id}`)).text(), 'Premier texte');
+  });
+
   test('renomme une arborescence et ses médias sans changer les identifiants, après redémarrage', async (t) => {
     const collection = '/api/projects/bibliotheque';
     const jsonRequest = (endpoint, method, body) => fetch(url + collection + endpoint, {

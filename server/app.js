@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { parseTextMedia } from '../shared/publications.js';
 import { openGenerations } from './generations.js';
 import { createJobQueue, publicJob } from './jobs.js';
 import { probe, sha256File } from './media.js';
@@ -14,7 +15,7 @@ import { ValidationError, validateProject } from './validate.js';
 const MAX_UPLOAD = 2 * 1024 ** 3; // 2 Go
 const MAX_AGE = 24 * 3600 * 1000; // médias temporaires et rendus
 
-const mediaCategories = ['sources', 'endings', 'music'];
+const mediaCategories = ['sources', 'endings', 'music', 'texts'];
 
 function validFolderPath(value) {
   return typeof value === 'string' && value.length <= 1024 && (value === '' || value.split('/').every(
@@ -243,12 +244,21 @@ export async function createApp({ dataDir, staticDir } = {}) {
   async function saveMedia(req, res) {
     if (!req.file) return res.status(400).json({ error: 'Aucun fichier reçu.' });
     try {
-      const info = await probe(req.file.path);
-      if (info.kind === 'unknown' || info.duration <= 0) throw new Error('Format non reconnu.');
       const projectId = req.params.id;
       const folder = req.params.folder;
-      if (folder && info.kind !== (folder === 'music' ? 'audio' : 'video')) {
-        throw new Error(folder === 'music' ? 'Un fichier audio est attendu.' : 'Une vidéo est attendue.');
+      let info;
+      if (folder === 'texts') {
+        const textFormat = path.extname(req.file.originalname).toLowerCase().slice(1);
+        if (!['txt', 'json'].includes(textFormat)) throw new Error('Choisis un fichier TXT ou JSON.');
+        if (req.file.size > 5 * 1024 ** 2) throw new Error('Le fichier texte dépasse 5 Mo.');
+        parseTextMedia(await readFile(req.file.path, 'utf8'), req.file.originalname, textFormat);
+        info = { kind: 'text', textFormat, duration: 0, width: 0, height: 0, hasAudio: false, hasVideo: false };
+      } else {
+        info = await probe(req.file.path);
+        if (info.kind === 'unknown' || info.duration <= 0) throw new Error('Format non reconnu.');
+        if (folder && info.kind !== (folder === 'music' ? 'audio' : 'video')) {
+          throw new Error(folder === 'music' ? 'Un fichier audio est attendu.' : 'Une vidéo est attendue.');
+        }
       }
       const item = {
         id: path.parse(req.file.filename).name,

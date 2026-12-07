@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mediaUrl, uploadMedia } from './api';
+import { createPortal } from 'react-dom';
+import { mediaUrl, previewUrl, uploadMedia } from './api';
+import { VariantDetails, type VariantResult } from './components/VariantResults';
 import { GenerationHistory } from './components/GenerationHistory';
 import { BatchWorkspace, type ProjectImportMode } from './components/BatchWorkspace';
 import { emptyProject, newText } from './projectDefaults';
@@ -33,7 +35,18 @@ export function App() {
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const editingVisible = screen === 'editor' && editing !== null;
+  const [mountSidebar, setMountSidebar] = useState<HTMLDivElement | null>(null);
+  const [mountSettings, setMountSettings] = useState<HTMLDivElement | null>(null);
+  const [manualHost, setManualHost] = useState<HTMLDivElement | null>(null);
+  const [manual, setManual] = useState(false);
+  const [variant, setVariant] = useState<VariantResult | null>(null);
+  const editingVisible = screen === 'editor' && editing !== null && variant === null;
+  const showManual = manual && editingVisible;
+
+  function selectVariant(result: VariantResult | null) {
+    setVariant(result);
+    setManual(false);
+  }
 
   function openLibrary(mode: ProjectImportMode | null = null) {
     setImportMode(mode);
@@ -44,6 +57,8 @@ export function App() {
     if (progress !== null) return;
     if (editing && editing.video.id !== video.id && !confirm('Ouvrir une autre vidéo et quitter le montage actuel ?')) return;
     setEditing({ video, tracks });
+    setVariant(null);
+    setManual(true);
     setScreen('editor');
   }
 
@@ -56,6 +71,8 @@ export function App() {
       const video = await uploadMedia(file, setProgress);
       if (video.kind !== 'video') throw new Error('Choisis un fichier vidéo.');
       setEditing({ video, tracks: [] });
+      setVariant(null);
+      setManual(true);
       setScreen('editor');
     } catch (e) {
       setError((e as Error).message);
@@ -65,7 +82,7 @@ export function App() {
   }
 
   return (
-    <div className={editingVisible ? 'app-shell editing' : 'app-shell'}>
+    <div className={screen === 'editor' ? 'app-shell editing' : 'app-shell'}>
       <aside className="studio-rail">
         <div className="studio-brand"><span className="studio-mark" aria-hidden="true" /><strong>Monteur Vidéo</strong></div>
         <nav aria-label="Navigation principale" className="studio-nav">
@@ -97,44 +114,68 @@ export function App() {
             ? 'Analyse de la vidéo…' : `Import de la vidéo · ${Math.round((progress ?? 0) * 100)} %`}
         </div>}
         <div hidden={screen !== 'library'}>
-          <BatchWorkspace onEdit={openEditor} importMode={importMode} onCloseImport={() => setImportMode(null)} />
+          <BatchWorkspace onEdit={openEditor} importMode={importMode} onCloseImport={() => setImportMode(null)}
+            montage={{ sidebar: mountSidebar, settings: mountSettings, activeVariantId: variant?.job?.id, onPreview: selectVariant }} />
         </div>
         {screen === 'history' && <GenerationHistory />}
-        {editing && <div className="editor-shell" hidden={!editingVisible}>
-          <Editor key={editing.video.id} {...editing} active={editingVisible} />
-        </div>}
-        {screen === 'editor' && !editing && (
-          <main className="studio-welcome">
-            <section className="welcome-card" aria-labelledby="welcome-title">
-              <div className="welcome-copy">
-                <h1 id="welcome-title">Monter une vidéo</h1>
-                <p>Coupe tes plans, ajoute des textes et règle le son sur la timeline.</p>
-                <button type="button" className="ghost" onClick={() => openLibrary()}>Ouvrir la bibliothèque <span aria-hidden="true">→</span></button>
+        <main className="montage-workbench" hidden={screen !== 'editor'}>
+          <aside className="montage-rail" aria-label="Sources et variantes"><div ref={setMountSidebar} /></aside>
+          <div className="montage-center">
+            {screen === 'editor' && variant?.job && <section className="montage-preview-card" aria-label="Aperçu de la variante">
+              <header>
+                <div><h2>Variante {variant.variant}</h2><p>{variant.video.name}</p></div>
+                {editing && <button type="button" className="ghost" onClick={() => { setVariant(null); setManual(true); }}>Revenir au montage</button>}
+              </header>
+              <video key={variant.job.id} controls autoPlay src={previewUrl(variant.job.id)} />
+            </section>}
+            {editing && <div className="montage-editor" hidden={!editingVisible}>
+              <Editor key={editing.video.id} {...editing} active={editingVisible} settingsHost={manualHost} />
+            </div>}
+            {!editing && !variant && (
+              <div className="studio-welcome">
+                <section className="welcome-card" aria-labelledby="welcome-title">
+                  <div className="welcome-copy">
+                    <h1 id="welcome-title">Monter une vidéo</h1>
+                    <p>Coupe tes plans, ajoute des textes et règle le son sur la timeline.</p>
+                    <button type="button" className="ghost" onClick={() => openLibrary()}>Ouvrir la bibliothèque <span aria-hidden="true">→</span></button>
+                  </div>
+                  <button type="button" className={`studio-dropzone ${dragging ? 'over' : ''}`}
+                    aria-disabled={progress !== null} onClick={() => progress === null && fileInput.current?.click()}
+                    onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      setDragging(false);
+                      const file = event.dataTransfer.files[0];
+                      if (file) void openVideo(file);
+                    }}>
+                    <span className="studio-drop-icon" aria-hidden="true">↑</span>
+                    <strong>Glisse une vidéo ici</strong>
+                    <span>ou clique pour choisir un fichier</span>
+                    <small>MP4 · MOV · WebM</small>
+                  </button>
+                </section>
               </div>
-              <button type="button" className={`studio-dropzone ${dragging ? 'over' : ''}`}
-                aria-disabled={progress !== null} onClick={() => progress === null && fileInput.current?.click()}
-                onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setDragging(false);
-                  const file = event.dataTransfer.files[0];
-                  if (file) void openVideo(file);
-                }}>
-                <span className="studio-drop-icon" aria-hidden="true">↑</span>
-                <strong>Glisse une vidéo ici</strong>
-                <span>ou clique pour choisir un fichier</span>
-                <small>MP4 · MOV · WebM</small>
-              </button>
-            </section>
-          </main>
-        )}
+            )}
+          </div>
+          <aside className="montage-inspector" aria-label="Réglages du montage">
+            {editing && <nav className="montage-inspector-tabs" aria-label="Mode de réglages">
+              <button type="button" aria-pressed={!showManual} onClick={() => setManual(false)}>Génération</button>
+              <button type="button" aria-pressed={showManual} onClick={() => { setVariant(null); setManual(true); }}>Montage manuel</button>
+            </nav>}
+            <div ref={setManualHost} hidden={!showManual} />
+            <div hidden={showManual}>
+              {variant && <VariantDetails result={variant} />}
+              <div ref={setMountSettings} />
+            </div>
+          </aside>
+        </main>
       </div>
     </div>
   );
 }
 
-function Editor({ video, tracks, active }: { video: Media; tracks: Media[]; active: boolean }) {
+function Editor({ video, tracks, active, settingsHost }: { video: Media; tracks: Media[]; active: boolean; settingsHost: HTMLElement | null }) {
   const [music, setMusic] = useState<Media | null>(null);
   const [project, setProject] = useState<Project>(() => emptyProject(video.duration));
   const [selection, setSelection] = useState<Selection>(null);
@@ -364,13 +405,12 @@ function Editor({ video, tracks, active }: { video: Media; tracks: Media[]; acti
   const common = { project, duration, now: currentTime, selection, onSelect: select };
 
   return (
-    <div className="app">
+    <div className="montage-manual">
       <div className="editor-file" aria-label="Vidéo ouverte">
         <strong>{video.name}</strong>
         <span className="muted">{video.width} × {video.height}</span>
       </div>
 
-      <main className="workspace">
         <section className="stage">
           <Preview
             video={video}
@@ -417,7 +457,7 @@ function Editor({ video, tracks, active }: { video: Media; tracks: Media[]; acti
           />
         </section>
 
-        <aside className="sidebar">
+        {settingsHost && createPortal(<div className="sidebar montage-manual-settings">
           <nav className="tabs" role="tablist">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>
@@ -469,8 +509,7 @@ function Editor({ video, tracks, active }: { video: Media; tracks: Media[]; acti
           )}
           {tab === 'audio' && <AudioPanel project={project} video={video} music={music} projectTracks={tracks} onMusic={setMusic} onChange={patch} />}
           {tab === 'export' && <ExportPanel video={video} music={music} project={project} />}
-        </aside>
-      </main>
+        </div>, settingsHost)}
     </div>
   );
 }

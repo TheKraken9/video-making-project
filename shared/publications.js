@@ -124,3 +124,12 @@ function publicationCursor(bank, order, id, step, used) {
 export function publicationTxtLine(text) {
   return text.replace(/\r\n?|\n/g, '\\n') + '\n';
 }
+
+/** @param {string} source @param {string} filename @param {'json' | 'txt'} format */
+export function parseTextMedia(source, filename, format) {
+  if (format === 'json') return parsePublicationBanks(source, filename);
+  const fragments = [...new Set(source.replace(/^\uFEFF/, '').split(/\r?\n/)
+    .map((line) => line.trim().replace(/\\n/g, '\n')).filter(Boolean))];
+  if (!fragments.length) throw new Error('Le fichier TXT ne contient aucun texte.');
+  return [{ name: filename, categories: [{ name: 'Texte', fragments }], total: BigInt(fragments.length) }];
+}

@@ -7,6 +7,7 @@ export const mediaCategories: { id: ProjectFolder; label: string; accept: string
   { id: 'sources', label: 'Vidéos sources', accept: 'video/*' },
   { id: 'endings', label: 'Vidéos de fin', accept: 'video/*' },
   { id: 'music', label: 'Musiques', accept: 'audio/*' },
+  { id: 'texts', label: 'Textes', accept: '.txt,.json,text/plain,application/json' },
 ];
 
 export interface ExplorerLocation {
@@ -18,26 +19,20 @@ interface Props {
   location: ExplorerLocation;
   folders: MediaFolder[];
   media: Media[];
-  selected: string[];
   busy: boolean;
   onNavigate: (location: ExplorerLocation) => void;
   onCreate: (name: string) => Promise<string | null>;
   onRename: (target: { item: Media } | { path: string }, name: string) => Promise<string | null>;
-  folderSourceCount: number;
-  canRegenerate: boolean;
-  onRegenerate: () => void;
   onOpenImport: () => void;
   status: string;
-  onSelect: (ids: string[], checked: boolean) => void;
   onMove: (item: Media, path: string) => void;
-  onEdit: (item: Media) => void;
 }
 
 const folderName = (path: string) => path.split('/').at(-1) ?? '';
 const parentPath = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const byName = (left: string, right: string) => left.localeCompare(right, 'fr', { numeric: true });
 
-export function ProjectExplorer({ location, folders, media, selected, busy, onNavigate, onCreate, onRename, folderSourceCount, canRegenerate, onRegenerate, onOpenImport, status, onSelect, onMove, onEdit }: Props) {
+export function ProjectExplorer({ location, folders, media, busy, onNavigate, onCreate, onRename, onOpenImport, status, onMove }: Props) {
   const [naming, setNaming] = useState<'create' | { item: Media } | { path: string } | null>(null);
   const [sort, setSort] = useState('name-asc');
   const [name, setName] = useState('');
@@ -65,10 +60,7 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
       if (sort === 'duration-desc') return right.duration - left.duration || byName(left.name, right.name);
       return sort === 'name-desc' ? byName(right.name, left.name) : byName(left.name, right.name);
     });
-  const isSource = category.id === 'sources';
-  const selectedIds = new Set(selected);
   const parts = location.path ? location.path.split('/') : [];
-  const allSelected = items.length > 0 && items.every((item) => selectedIds.has(item.id));
 
   function navigate(path: string) {
     setNaming(null);
@@ -127,8 +119,7 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
         <div className="explorer-toolbar-actions">
           <button type="button" disabled={busy} onClick={() => { setFolderError(null); setName(''); setNaming('create'); }}>＋ Nouveau dossier</button>
           <button type="button" className="primary" disabled={busy} onClick={onOpenImport}>Importer…</button>
-          {folderSourceCount > 0 && <button type="button" disabled={busy || !canRegenerate}
-            title={`${folderSourceCount} vidéo(s) dans ce dossier et ses sous-dossiers`} onClick={onRegenerate}>Régénérer ce dossier</button>}
+
         </div>
       </div>
       <nav className="explorer-address" aria-label="Emplacement du dossier">
@@ -173,44 +164,40 @@ export function ProjectExplorer({ location, folders, media, selected, busy, onNa
         </nav>
         <div className="explorer-content">
           {children.length || items.length ? (
-            <table className="explorer-table" aria-label="Contenu du dossier">
-              <thead><tr>
-                <th scope="col">{isSource && items.length > 0 && <input type="checkbox" checked={allSelected} disabled={busy}
-                  aria-label="Sélectionner toutes les vidéos de ce dossier" onChange={(event) => onSelect(items.map((item) => item.id), event.target.checked)} />} Nom</th>
-                <th scope="col">Type</th>
-                <th scope="col">Durée</th>
-                <th scope="col">Actions</th>
-              </tr></thead>
-              <tbody>
-                {children.map((path) => <tr key={path} className="explorer-folder-row">
-                  <td><button type="button" className="explorer-name" disabled={busy} onClick={() => navigate(path)}>
-                    <span className="explorer-folder-icon" aria-hidden="true" /><span>{folderName(path)}</span>
-                  </button></td>
-                  <td>Dossier</td><td>—</td>
-                  <td><button type="button" className="ghost small" aria-label={`Renommer le dossier ${folderName(path)}`} disabled={busy}
-                    onClick={() => { setFolderError(null); setName(folderName(path)); setNaming({ path }); }}>Renommer</button></td>
-                </tr>)}
-                {items.map((item) => <tr key={item.id}>
-                  <td><label className="explorer-name">{isSource && <input type="checkbox" checked={selectedIds.has(item.id)} disabled={busy}
-                    onChange={(event) => onSelect([item.id], event.target.checked)} />}{item.name}</label></td>
-                  <td>{item.kind === 'audio' ? 'Audio' : 'Vidéo'}</td>
-                  <td>{formatTime(item.duration)}</td>
-                  <td><div className="explorer-file-actions">
-                    {isSource && <button type="button" className="ghost" onClick={() => onEdit(item)}>Monter</button>}
-                    <button type="button" className="ghost small" aria-label={`Renommer ${item.name}`} disabled={busy}
-                      onClick={() => { setFolderError(null); setName(item.name); setNaming({ item }); }}>Renommer</button>
-                    <button type="button" className="ghost small" aria-label={`Déplacer ${item.name}`}
-                      disabled={busy || !paths.length} onClick={() => { setDestination(null); setMoving(item); }}>Déplacer</button>
-                  </div></td>
-                </tr>)}
-              </tbody>
-            </table>
+            <ul className="library-cards" aria-label="Contenu du dossier">
+              {children.map((path) => <li key={path} className="library-media-card">
+                <button type="button" className="library-card-open" disabled={busy} onClick={() => navigate(path)}>
+                  <span className="library-type folder"><span className="explorer-folder-icon" aria-hidden="true" /></span>
+                  <strong>{folderName(path)}</strong>
+                </button>
+                <div className="library-card-footer">
+                  <span>Dossier</span>
+                  <button type="button" className="ghost small" aria-label={`Renommer le dossier ${folderName(path)}`} disabled={busy}
+                    onClick={() => { setFolderError(null); setName(folderName(path)); setNaming({ path }); }}>Renommer</button>
+                </div>
+              </li>)}
+              {items.map((item) => <li key={item.id} className="library-media-card">
+                <div className="library-card-open">
+                  <span className={`library-type ${item.kind}`} aria-hidden="true">
+                    {item.kind === 'video' ? '▸' : item.kind === 'audio' ? '♪' : 'Aa'}
+                  </span>
+                  <strong title={item.name}>{item.name}</strong>
+                </div>
+                <div className="library-card-footer">
+                  <span>{item.kind === 'text' ? item.textFormat?.toUpperCase() ?? 'Texte' : formatTime(item.duration)}</span>
+                  <button type="button" className="ghost small" aria-label={`Renommer ${item.name}`} disabled={busy}
+                    onClick={() => { setFolderError(null); setName(item.name); setNaming({ item }); }}>Renommer</button>
+                  <button type="button" className="ghost small" aria-label={`Déplacer ${item.name}`} disabled={busy || !paths.length}
+                    onClick={() => { setDestination(null); setMoving(item); }}>Déplacer</button>
+                </div>
+              </li>)}
+            </ul>
           ) : <p className="explorer-empty">Ce dossier est vide.</p>}
         </div>
       </div>
       <footer className="explorer-status"><span role="status">{status || `${children.length + items.length} élément${children.length + items.length === 1 ? '' : 's'}`}</span>
 
-        {selected.length > 0 && <span>{selected.length} source{selected.length === 1 ? '' : 's'} sélectionnée{selected.length === 1 ? '' : 's'} dans la collection</span>}
+
       </footer>
     </section>
   );

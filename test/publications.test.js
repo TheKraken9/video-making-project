@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPublicationRun, parsePublicationBanks, publicationAt, publicationTxtLine } from '../web/src/publications.js';
+import { createPublicationRun, parsePublicationBanks, publicationAt, publicationTxtLine } from '../shared/publications.js';
 
 test('charge les banques nommées et restitue la mise en forme dans un TXT réimportable', () => {
   const [video, cta] = parsePublicationBanks(JSON.stringify({

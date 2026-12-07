@@ -1,4 +1,4 @@
-export type ProjectFolder = 'sources' | 'endings' | 'music';
+export type ProjectFolder = 'sources' | 'endings' | 'music' | 'texts';
 
 export interface MediaFolder {
   category: ProjectFolder;
@@ -15,7 +15,8 @@ export interface Media {
   folderPath?: string;
   id: string;
   name: string;
-  kind: 'video' | 'audio';
+  kind: 'video' | 'audio' | 'text';
+  textFormat?: 'txt' | 'json';
   sha256: string;
   duration: number;
   width: number;
