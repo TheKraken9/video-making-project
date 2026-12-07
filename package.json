@@ -1,6 +1,6 @@
 {
   "name": "video-making-project",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Petite application web pour monter une vidéo : musique, textes, censure (flou/pixellisation/bip) et nouvelle empreinte numérique.",
