@@ -1,4 +1,7 @@
 import { useState, type ReactNode } from 'react';
+import { mediaUrl } from '../api';
+import { MediaThumbnail } from './MediaThumbnail';
+import { MediaActions } from './MediaActions';
 import { ProjectDialog } from './ProjectDialog';
 import { formatTime } from '../utils';
 import type { Media, MediaFolder, ProjectFolder } from '../types';
@@ -51,9 +54,6 @@ export function ProjectExplorer({ location, folders, media, busy, onNavigate, on
   const children = [...(pathsByParent.get(location.path) ?? [])];
   if (sort === 'name-desc') children.reverse();
 
-  function treePaths(parent: string): string[] {
-    return (pathsByParent.get(parent) ?? []).flatMap((path) => [path, ...treePaths(path)]);
-  }
   const items = media.filter((item) => item.folder === category.id && (item.folderPath ?? '') === location.path)
     .sort((left, right) => {
       if (sort === 'duration-asc') return left.duration - right.duration || byName(left.name, right.name);
@@ -122,6 +122,11 @@ export function ProjectExplorer({ location, folders, media, busy, onNavigate, on
 
         </div>
       </div>
+      <nav className="library-categories" aria-label="Types de médias">
+        {mediaCategories.map((entry) => <button type="button" key={entry.id} disabled={busy}
+          aria-current={entry.id === category.id ? 'location' : undefined}
+          onClick={() => onNavigate({ category: entry.id, path: '' })}>{entry.label}</button>)}
+      </nav>
       <nav className="explorer-address" aria-label="Emplacement du dossier">
         <button type="button" className="ghost" disabled={busy || !location.path} onClick={() => navigate(parentPath(location.path))}
           aria-label="Dossier parent" title="Dossier parent">↑</button>
@@ -144,24 +149,6 @@ export function ProjectExplorer({ location, folders, media, busy, onNavigate, on
         </label>
       </nav>
       <div className="explorer-body">
-        <nav className="explorer-tree" aria-label="Dossiers de médias">
-          {mediaCategories.map((entry) => {
-            const active = entry.id === category.id;
-            return <div className="explorer-branch" key={entry.id}>
-              <button type="button" className="ghost explorer-tree-item" disabled={busy} aria-current={active && !location.path ? 'location' : undefined}
-                onClick={() => { setNaming(null); setName(''); onNavigate({ category: entry.id, path: '' }); }}>
-                <span aria-hidden="true">{active ? '⌄' : '›'}</span>{entry.label}
-              </button>
-              {active && treePaths('').map((path) => (
-                <button type="button" className="ghost explorer-tree-item" key={path} disabled={busy} title={path}
-                  style={{ paddingInlineStart: 12 + 12 * Math.min(path.split('/').length, 8) }}
-                  aria-current={location.path === path ? 'location' : undefined} onClick={() => navigate(path)}>
-                  <span className="explorer-folder-icon" aria-hidden="true" /><span>{folderName(path)}</span>
-                </button>
-              ))}
-            </div>;
-          })}
-        </nav>
         <div className="explorer-content">
           {children.length || items.length ? (
             <ul className="library-cards" aria-label="Contenu du dossier">
@@ -172,23 +159,26 @@ export function ProjectExplorer({ location, folders, media, busy, onNavigate, on
                 </button>
                 <div className="library-card-footer">
                   <span>Dossier</span>
-                  <button type="button" className="ghost small" aria-label={`Renommer le dossier ${folderName(path)}`} disabled={busy}
-                    onClick={() => { setFolderError(null); setName(folderName(path)); setNaming({ path }); }}>Renommer</button>
+                  <MediaActions name={folderName(path)}>
+                    <button type="button" aria-label={`Renommer le dossier ${folderName(path)}`} disabled={busy}
+                      onClick={() => { setFolderError(null); setName(folderName(path)); setNaming({ path }); }}>Renommer</button>
+                  </MediaActions>
                 </div>
               </li>)}
               {items.map((item) => <li key={item.id} className="library-media-card">
                 <div className="library-card-open">
-                  <span className={`library-type ${item.kind}`} aria-hidden="true">
-                    {item.kind === 'video' ? '▸' : item.kind === 'audio' ? '♪' : 'Aa'}
-                  </span>
+                  {item.kind === 'video' ? <MediaThumbnail key={item.id} src={mediaUrl(item.id)} /> :
+                    <span className={`library-type ${item.kind}`} aria-hidden="true">{item.kind === 'audio' ? '♪' : 'Aa'}</span>}
                   <strong title={item.name}>{item.name}</strong>
                 </div>
                 <div className="library-card-footer">
                   <span>{item.kind === 'text' ? item.textFormat?.toUpperCase() ?? 'Texte' : formatTime(item.duration)}</span>
-                  <button type="button" className="ghost small" aria-label={`Renommer ${item.name}`} disabled={busy}
-                    onClick={() => { setFolderError(null); setName(item.name); setNaming({ item }); }}>Renommer</button>
-                  <button type="button" className="ghost small" aria-label={`Déplacer ${item.name}`} disabled={busy || !paths.length}
-                    onClick={() => { setDestination(null); setMoving(item); }}>Déplacer</button>
+                  <MediaActions name={item.name}>
+                    <button type="button" aria-label={`Renommer ${item.name}`} disabled={busy}
+                      onClick={() => { setFolderError(null); setName(item.name); setNaming({ item }); }}>Renommer</button>
+                    <button type="button" aria-label={`Déplacer ${item.name}`} disabled={busy || !paths.length}
+                      onClick={() => { setDestination(null); setMoving(item); }}>Déplacer</button>
+                  </MediaActions>
                 </div>
               </li>)}
             </ul>

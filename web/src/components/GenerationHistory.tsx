@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
 import { generationFileUrl, listGenerations } from '../api';
 import type { Generation } from '../types';
-import { ProjectDialog } from './ProjectDialog';
+import { MediaThumbnail } from './MediaThumbnail';
 
 const formatHour = (value: string) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 
-export function GenerationHistory() {
+export interface ArchivePreview { title: string; source: string; url: string; download: string }
+
+export function GenerationHistory({ visible, onPreview }: { visible: boolean; onPreview: (preview: ArchivePreview) => void }) {
   const [items, setItems] = useState<Generation[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const [preview, setPreview] = useState<{ title: string; url: string } | null>(null);
 
   useEffect(() => {
+    if (!visible) return;
     let mounted = true;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
@@ -29,7 +31,7 @@ export function GenerationHistory() {
     }
     void refresh();
     return () => { mounted = false; clearTimeout(timer); };
-  }, [retry]);
+  }, [retry, visible]);
 
   const active = items?.find((item) => item.id === selected) ?? items?.[0];
   const days = new Map<string, Generation[]>();
@@ -74,11 +76,14 @@ export function GenerationHistory() {
               <ul>
                 {[source.original, ...source.variants.map((variant) => `Variante-${variant}.mp4`)].map((filename) => {
                   const url = generationFileUrl(active.id, source.folder, filename);
-                  return <li key={filename}>
-                    <span>{filename}</span>
+                  const title = filename === source.original ? 'Originale' : filename.replace(/^Variante-(\d+)\.mp4$/, 'Variante $1');
+                  const download = generationFileUrl(active.id, source.folder, filename, true);
+                  return <li key={filename} className="archive-card">
+                    <MediaThumbnail key={url} src={url} showDuration />
+                    <strong>{title}</strong>
                     <div className="archive-file-actions">
-                      <button type="button" className="ghost small" onClick={() => setPreview({ title: filename, url })}>Voir</button>
-                      <a className="button small" href={generationFileUrl(active.id, source.folder, filename, true)} download>Télécharger</a>
+                      <button type="button" className="ghost small" onClick={() => onPreview({ title, source: source.name, url, download })}>Visionner dans Montage</button>
+                      <a className="button small" href={download} download>Télécharger</a>
                     </div>
                   </li>;
                 })}
@@ -87,9 +92,6 @@ export function GenerationHistory() {
           ))}
         </section>
       </div>}
-      {preview && <ProjectDialog title={preview.title} onClose={() => setPreview(null)}>
-        <div className="project-dialog-body"><video className="archive-preview" controls autoPlay src={preview.url} /></div>
-      </ProjectDialog>}
     </main>
   );
 }

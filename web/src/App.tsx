@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { mediaUrl, previewUrl, uploadMedia } from './api';
 import { VariantDetails, type VariantResult } from './components/VariantResults';
 import { ProgressBar } from './components/ProgressBar';
-import { GenerationHistory } from './components/GenerationHistory';
+import { GenerationHistory, type ArchivePreview } from './components/GenerationHistory';
 import { BatchWorkspace, type ProjectImportMode } from './components/BatchWorkspace';
 import { emptyProject, newText } from './projectDefaults';
 import { ExportPanel } from './components/ExportPanel';
@@ -41,10 +41,15 @@ export function App() {
   const [manualHost, setManualHost] = useState<HTMLDivElement | null>(null);
   const [manual, setManual] = useState(false);
   const [variant, setVariant] = useState<VariantResult | null>(null);
-  const editingVisible = screen === 'editor' && editing !== null && variant === null;
+  const [archivePreview, setArchivePreview] = useState<ArchivePreview | null>(null);
+  const currentPreview = archivePreview ?? (variant?.job ? {
+    url: previewUrl(variant.job.id), title: `Variante ${variant.variant}`, source: variant.video.name,
+  } : null);
+  const editingVisible = screen === 'editor' && editing !== null && !currentPreview;
   const showManual = manual && editingVisible;
 
   function selectVariant(result: VariantResult | null) {
+    setArchivePreview(null);
     setVariant(result);
     setManual(false);
   }
@@ -58,6 +63,7 @@ export function App() {
     if (progress !== null) return;
     if (editing && editing.video.id !== video.id && !confirm('Ouvrir une autre vidéo et quitter le montage actuel ?')) return;
     setEditing({ video, tracks });
+    setArchivePreview(null);
     setVariant(null);
     setManual(true);
     setScreen('editor');
@@ -72,6 +78,7 @@ export function App() {
       const video = await uploadMedia(file, setProgress);
       if (video.kind !== 'video') throw new Error('Choisis un fichier vidéo.');
       setEditing({ video, tracks: [] });
+      setArchivePreview(null);
       setVariant(null);
       setManual(true);
       setScreen('editor');
@@ -120,21 +127,28 @@ export function App() {
           <BatchWorkspace onEdit={openEditor} importMode={importMode} onCloseImport={() => setImportMode(null)}
             montage={{ sidebar: mountSidebar, settings: mountSettings, activeVariantId: variant?.job?.id, onPreview: selectVariant }} />
         </div>
-        {screen === 'history' && <GenerationHistory />}
+        <div hidden={screen !== 'history'}><GenerationHistory visible={screen === 'history'} onPreview={(preview) => {
+          setVariant(null);
+          setArchivePreview(preview);
+          setManual(false);
+          setScreen('editor');
+        }} /></div>
         <main className="montage-workbench" hidden={screen !== 'editor'}>
           <aside className="montage-rail" aria-label="Sources et variantes"><div ref={setMountSidebar} /></aside>
           <div className="montage-center">
-            {screen === 'editor' && variant?.job && <section className="montage-preview-card" aria-label="Aperçu de la variante">
+            {screen === 'editor' && currentPreview && <section className="montage-preview-card" aria-label="Aperçu de la variante">
               <header>
-                <div><h2>Variante {variant.variant}</h2><p>{variant.video.name}</p></div>
-                {editing && <button type="button" className="ghost" onClick={() => { setVariant(null); setManual(true); }}>Revenir au montage</button>}
+                <div><h2>{currentPreview.title}</h2><p>{currentPreview.source}</p></div>
+                <button type="button" className="ghost" onClick={() => { setArchivePreview(null); setVariant(null); setManual(Boolean(editing)); }}>
+                  {editing ? 'Revenir au montage' : 'Fermer l’aperçu'}
+                </button>
               </header>
-              <video key={variant.job.id} controls autoPlay src={previewUrl(variant.job.id)} />
+              <video key={currentPreview.url} controls autoPlay src={currentPreview.url} />
             </section>}
             {editing && <div className="montage-editor" hidden={!editingVisible}>
               <Editor key={editing.video.id} {...editing} active={editingVisible} settingsHost={manualHost} />
             </div>}
-            {!editing && !variant && (
+            {!editing && !currentPreview && (
               <div className="studio-welcome">
                 <section className="welcome-card" aria-labelledby="welcome-title">
                   <div className="welcome-copy">
@@ -164,11 +178,16 @@ export function App() {
           <aside className="montage-inspector" aria-label="Réglages du montage">
             {editing && <nav className="montage-inspector-tabs" aria-label="Mode de réglages">
               <button type="button" aria-pressed={!showManual} onClick={() => setManual(false)}>Génération</button>
-              <button type="button" aria-pressed={showManual} onClick={() => { setVariant(null); setManual(true); }}>Montage manuel</button>
+              <button type="button" aria-pressed={showManual} onClick={() => { setArchivePreview(null); setVariant(null); setManual(true); }}>Montage manuel</button>
             </nav>}
             <div ref={setManualHost} hidden={!showManual} />
             <div hidden={showManual}>
               {variant && <VariantDetails result={variant} />}
+              {archivePreview && <section className="montage-card variant-details">
+                <h2>{archivePreview.title}</h2>
+                <p className="muted">{archivePreview.source}</p>
+                <a className="button" href={archivePreview.download} download>Télécharger</a>
+              </section>}
               <div ref={setMountSettings} />
             </div>
           </aside>

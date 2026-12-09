@@ -1,20 +1,20 @@
 :root {
-  --bg: #0f1115;
-  --panel: #171a21;
-  --panel-2: #1e222b;
-  --line: #2a2f3a;
-  --text: #e8eaef;
-  --muted: #8b93a3;
-  --accent: #ff5a36;
-  --accent-2: #ff7a5c;
+  --bg: #111318;
+  --panel: #191d24;
+  --panel-2: #21262e;
+  --line: #2c323c;
+  --text: #edf0f4;
+  --muted: #a1aab7;
+  --accent: #ce584b;
+  --accent-2: #ed796a;
   --text-track: #4f8cff;
   --censor-track: #b364ff;
   --bleep-track: #ffb020;
   --danger: #ff5470;
   --radius: 10px;
-  --hover-bg: #252a35;
+  --hover-bg: #262c36;
   --hover-line: #3b4252;
-  --drop-hover: #1b1714;
+  --drop-hover: #211a1d;
   --clip-sel: #ffffff;
   --clip-text: color-mix(in srgb, #4f8cff 55%, transparent);
   --clip-censor: color-mix(in srgb, #b364ff 55%, transparent);
@@ -41,8 +41,8 @@
   --line: #dadde4;
   --text: #1b1e24;
   --muted: #5d6471;
-  --accent: #f04e2a;
-  --accent-2: #d63f1d;
+  --accent: #a94037;
+  --accent-2: #bd5146;
   --danger: #d92d4a;
   --hover-bg: #e7e9ee;
   --hover-line: #c4c8d1;
@@ -63,8 +63,8 @@
     --line: #dadde4;
     --text: #1b1e24;
     --muted: #5d6471;
-    --accent: #f04e2a;
-    --accent-2: #d63f1d;
+    --accent: #a94037;
+    --accent-2: #bd5146;
     --danger: #d92d4a;
     --hover-bg: #e7e9ee;
     --hover-line: #c4c8d1;
@@ -2057,3 +2057,148 @@ select {
 .task-progress.compact { margin: 4px 0 7px; }
 .task-progress.compact progress { height: 4px; }
 .explorer-status > div { width: 100%; min-width: 0; }
+
+/* Finition des espaces de travail */
+.studio-brand { font-size: 15px; }
+.studio-mark { border-radius: 8px; }
+.studio-nav button[aria-current='page'],
+.history-nav button[aria-current],
+.montage-variant-item[aria-current] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  box-shadow: inset 2px 0 var(--accent);
+}
+.montage-variant-item[aria-current] { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.montage-card, .montage-preview-card { border-radius: 9px; padding: 14px; }
+.montage-preview-card video { object-fit: contain; }
+.montage-preview-card header { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+
+.library-categories {
+  display: flex;
+  align-items: stretch;
+  gap: 4px 15px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.library-categories button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: start;
+  padding: 11px 5px;
+}
+.library-categories button:hover:not(:disabled) { background: transparent; color: var(--text); }
+.library-categories button[aria-current='location'] { border-color: var(--accent); color: var(--text); font-weight: 650; }
+.project-explorer { overflow: visible; border-radius: 10px; }
+.explorer-commands { border-radius: 10px 10px 0 0; }
+.explorer-body { display: block; min-height: 0; }
+.explorer-content { overflow: visible; }
+.explorer-address { background: transparent; }
+.library-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 14px; }
+.library-media-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  background: var(--bg);
+}
+.library-media-card:hover { background: var(--bg); }
+.library-card-open, button.library-card-open:hover:not(:disabled) {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 10px 10px 6px;
+}
+.library-card-open strong { font-weight: 650; padding-inline: 3px; }
+.library-card-footer { min-height: 36px; padding: 0 9px 5px 13px; border: 0; }
+.library-type.folder { color: var(--muted); background: var(--panel-2); }
+.library-type.folder .explorer-folder-icon { background: currentColor; }
+.media-thumbnail {
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 7px;
+  background: var(--panel-2);
+}
+.media-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
+.media-thumbnail video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.thumbnail-placeholder { font-size: 21px; color: var(--muted); }
+.thumbnail-duration {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #111318db;
+  color: #fff;
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.media-actions { margin-inline-start: auto; position: relative; }
+.media-actions[open] { z-index: 3; }
+.media-actions summary {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  border-radius: 5px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1;
+}
+.media-actions summary::-webkit-details-marker { display: none; }
+.media-actions summary:hover, .media-actions[open] summary { background: var(--hover-bg); color: var(--text); }
+.media-actions summary:focus-visible { outline: 2px solid var(--accent); }
+.media-actions-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline-end: 0;
+  display: grid;
+  min-width: 130px;
+  padding: 4px;
+  border: 1px solid var(--hover-line);
+  border-radius: 7px;
+  background: var(--panel);
+  box-shadow: 0 8px 20px #0003;
+}
+.media-actions-popover button { border: 0; background: transparent; text-align: start; padding: 7px 9px; }
+.history-content { padding: 14px; }
+.history-breadcrumb { margin-bottom: 12px; }
+.archive-source { background: var(--bg); }
+.archive-source ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+.archive-source li {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.archive-source li:hover { background: var(--panel); border-color: var(--hover-line); }
+.archive-file-actions { flex-wrap: wrap; gap: 5px; }
+
+/* Conserver le contraste du texte blanc sur les commandes remplies. */
+.primary {
+  background: color-mix(in srgb, var(--accent) 82%, #311514);
+  border-color: transparent;
+}
+.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 87%, #311514);
+  border-color: transparent;
+}
