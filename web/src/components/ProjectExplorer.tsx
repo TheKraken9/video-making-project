@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ProjectDialog } from './ProjectDialog';
 import { formatTime } from '../utils';
 import type { Media, MediaFolder, ProjectFolder } from '../types';
@@ -24,7 +24,7 @@ interface Props {
   onCreate: (name: string) => Promise<string | null>;
   onRename: (target: { item: Media } | { path: string }, name: string) => Promise<string | null>;
   onOpenImport: () => void;
-  status: string;
+  status: ReactNode;
   onMove: (item: Media, path: string) => void;
 }
 
@@ -195,7 +195,7 @@ export function ProjectExplorer({ location, folders, media, busy, onNavigate, on
           ) : <p className="explorer-empty">Ce dossier est vide.</p>}
         </div>
       </div>
-      <footer className="explorer-status"><span role="status">{status || `${children.length + items.length} élément${children.length + items.length === 1 ? '' : 's'}`}</span>
+      <footer className="explorer-status"><div>{status || `${children.length + items.length} élément${children.length + items.length === 1 ? '' : 's'}`}</div>
 
 
       </footer>

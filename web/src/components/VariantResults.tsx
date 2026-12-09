@@ -1,3 +1,4 @@
+import { ProgressBar } from './ProgressBar';
 import { downloadUrl } from '../api';
 import type { Job, Media } from '../types';
 
@@ -39,13 +40,14 @@ export function VariantResults({ results, pollError, activeId, onPreview }: {
             const { variant, job, error } = result;
             const status = error || job?.status === 'error' ? 'Échec'
               : job?.status === 'done' ? 'Prête'
-                : job?.status === 'running' ? `${Math.round(job.progress * 100)} %` : 'En attente';
+                : job?.status === 'running' ? 'Rendu' : 'En attente';
             return <li key={variant}>
               <button type="button" className="montage-variant-item" disabled={job?.status !== 'done'}
                 aria-current={job && job.id === activeId ? 'true' : undefined}
                 onClick={() => onPreview(result)}>
                 <strong>Variante {variant}</strong><span>{status}</span>
               </button>
+              {job?.status === 'running' && <ProgressBar label={`Rendu de la variante ${variant}`} value={job.progress} compact />}
               {(error || job?.error) && <p className="error">{error ?? job?.error}</p>}
             </li>;
           })}

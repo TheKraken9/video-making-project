@@ -1,3 +1,4 @@
+import { ProgressBar } from './ProgressBar';
 import { PublicationPicker } from './PublicationPicker';
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { uploadMedia } from '../api';
@@ -603,9 +604,11 @@ export function AudioPanel(props: {
         </div>
       ) : (
         <button type="button" className="block" disabled={progress !== null} onClick={() => inputRef.current?.click()}>
-          {progress !== null ? `Envoi… ${Math.round(progress * 100)} %` : '♪ Choisir une musique (MP3, WAV, M4A…)'}
+          {progress !== null ? 'Import en cours…' : '♪ Choisir une musique (MP3, WAV, M4A…)'}
         </button>
       )}
+      {progress !== null && <ProgressBar label={progress === 1 ? 'Analyse de la musique…' : 'Import de la musique'}
+        value={progress === 1 ? undefined : progress} />}
       {error && <p className="error">{error}</p>}
 
       {music && (

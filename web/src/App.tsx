@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { mediaUrl, previewUrl, uploadMedia } from './api';
 import { VariantDetails, type VariantResult } from './components/VariantResults';
+import { ProgressBar } from './components/ProgressBar';
 import { GenerationHistory } from './components/GenerationHistory';
 import { BatchWorkspace, type ProjectImportMode } from './components/BatchWorkspace';
 import { emptyProject, newText } from './projectDefaults';
@@ -109,9 +110,11 @@ export function App() {
           event.currentTarget.value = '';
           if (file) void openVideo(file);
         }} />
-        {(progress !== null || error) && <div className="direct-import-status" role={error ? 'alert' : 'status'}>
-          {error ? <span className="error">{error}</span> : progress === 1
-            ? 'Analyse de la vidéo…' : `Import de la vidéo · ${Math.round((progress ?? 0) * 100)} %`}
+        {(progress !== null || error) && <div className="direct-import-status">
+          {error ? <span className="error" role="alert">{error}</span> : (
+            <ProgressBar label={progress === 1 ? 'Analyse de la vidéo…' : 'Import de la vidéo'}
+              value={progress === 1 ? undefined : progress ?? undefined} />
+          )}
         </div>}
         <div hidden={screen !== 'library'}>
           <BatchWorkspace onEdit={openEditor} importMode={importMode} onCloseImport={() => setImportMode(null)}

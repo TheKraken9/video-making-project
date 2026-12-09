@@ -1,3 +1,4 @@
+import { ProgressBar } from './ProgressBar';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FILTER_PRESETS } from '../../../shared/filters.js';
@@ -125,6 +126,8 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport, montage }
   const [keepSourceAudio, setKeepSourceAudio] = useState(true);
   const [keepEndingAudio, setKeepEndingAudio] = useState(true);
   const [importing, setImporting] = useState('');
+  const [importProgress, setImportProgress] = useState<number>();
+  const [batchTotal, setBatchTotal] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [results, setResults] = useState<VariantResult[]>([]);
   const [archivePath, setArchivePath] = useState('');
@@ -142,6 +145,11 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport, montage }
   const busy = importing !== '' || submitting;
   const running = results.some((item) => item.job?.status === 'queued' || item.job?.status === 'running');
 
+  const settled = results.filter(({ job, error }) => error || job?.status === 'done' || job?.status === 'error').length;
+  const failed = results.filter(({ job, error }) => error || job?.status === 'error').length;
+  const batchProgress = batchTotal ? (settled + results.reduce((sum, { job }) =>
+    sum + (job?.status === 'running' ? job.progress : 0), 0)) / batchTotal : 0;
+
   useEffect(() => {
     if (!active || media) return;
     let current = true;
@@ -156,7 +164,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport, montage }
   }, [id, active, media, loadRetry]);
 
   useEffect(() => {
-    if (!running || submitting) return;
+    if (!running) return;
     let current = true;
     const waiting = results.filter((item) => item.job?.status === 'queued' || item.job?.status === 'running');
     const timer = window.setTimeout(async () => {
@@ -249,6 +257,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport, montage }
     for (const [index, file] of files.entries()) {
       const label = `Import ${index + 1}/${files.length} · ${file.name}`;
       setImporting(label);
+      setImportProgress(index / files.length);
       try {
         const directories = directory ? file.webkitRelativePath.split('/').slice(0, -1) : [];
         const folderPath = [destination, ...directories].filter(Boolean).join('/');
@@ -257,12 +266,13 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport, montage }
           created.add(folderPath);
           importedRoot ??= [destination, directories[0]].filter(Boolean).join('/');
         }
-        const item = await uploadMedia(file, (p) => setImporting(`${label} · ${Math.round(p * 100)} %`), { projectId: id, folder, folderPath });
+        const item = await uploadMedia(file, (p) => setImportProgress(Math.min(0.99, (index + p) / files.length)), { projectId: id, folder, folderPath });
         setMedia((items) => [...(items ?? []), item]);
       } catch (e) {
         failures.push(`${file.name} · ${(e as Error).message}`);
       }
     }
+    setImportProgress(undefined);
     setImporting('');
     setErrors(failures);
     setLocation({ category: folder, path: importedRoot ?? destination });
@@ -272,6 +282,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport, montage }
     if (!validCount || !selectedSources.length || busy || running) return;
     montage.onPreview(null);
     setSubmitting(true);
+    setBatchTotal(selectedSources.length * variants);
     setResults([]);
     setPollError('');
     setErrors([]);
@@ -290,6 +301,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport, montage }
       setArchivePath(`${generation.day} / ${generation.name}`);
     } catch (e) {
       setErrors([(e as Error).message]);
+      setBatchTotal(0);
       setSubmitting(false);
       return;
     }
@@ -337,7 +349,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport, montage }
       )}
       <ProjectExplorer location={location} folders={mediaFolders} media={media} busy={busy}
         onNavigate={setLocation} onCreate={addFolder} onRename={renameItem}
-        onOpenImport={() => setLocalImport(true)} status={importing}
+        onOpenImport={() => setLocalImport(true)} status={importProgress === undefined ? importing : <ProgressBar label={importing} value={importProgress} />}
         onMove={(item, destination) => void moveFile(item, destination)} />
       {errors.length > 0 && <ul className="error" role="alert">{errors.map((message, index) => <li key={index}>{message}</li>)}</ul>}
 
@@ -374,6 +386,7 @@ function ProjectBatch({ id, active, onEdit, importMode, onCloseImport, montage }
           </details>
           {errors.length > 0 && <ul className="error" role="alert">{errors.map((message, index) => <li key={index}>{message}</li>)}</ul>}
           {archivePath && <p className="hint">Export · {archivePath}</p>}
+          {batchTotal > 0 && <ProgressBar label={`${settled} / ${batchTotal} traitées${failed ? ` · ${failed} en échec` : ''}`} value={batchProgress} />}
           <button className="primary" disabled={busy || running || !exportCount} onClick={() => void generate(sources.filter((item) => selected.includes(item.id)))}>
             {submitting ? 'Préparation du lot…' : running ? 'Rendus en cours…' : exportCount ? `Générer ${exportCount} export${exportCount === 1 ? '' : 's'}` : 'Générer les variantes'}
           </button>

@@ -1,3 +1,4 @@
+import { ProgressBar } from './ProgressBar';
 import { useEffect, useState } from 'react';
 import { downloadUrl, getJob, startRender } from '../api';
 import { renderProjectTexts } from '../textRender';
@@ -17,10 +18,12 @@ function Hash({ label, value }: { label: string; value: string }) {
 export function ExportPanel({ video, music, project }: { video: Media; music: Media | null; project: Project }) {
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const busy = job?.status === 'queued' || job?.status === 'running';
+  const [preparing, setPreparing] = useState(false);
+  const rendering = job?.status === 'queued' || job?.status === 'running';
+  const busy = preparing || rendering;
 
   useEffect(() => {
-    if (!busy) return;
+    if (!rendering) return;
     const timer = setInterval(async () => {
       try {
         setJob(await getJob(job!.id));
@@ -30,15 +33,19 @@ export function ExportPanel({ video, music, project }: { video: Media; music: Me
       }
     }, 600);
     return () => clearInterval(timer);
-  }, [busy, job?.id]);
+  }, [rendering, job?.id]);
 
   const render = async () => {
     setError(null);
+    setJob(null);
+    setPreparing(true);
     try {
       const images = await renderProjectTexts(video, project);
       setJob(await startRender(video.id, music?.id ?? null, project, images));
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setPreparing(false);
     }
   };
 
@@ -67,12 +74,8 @@ export function ExportPanel({ video, music, project }: { video: Media; music: Me
         {busy ? 'Rendu en cours…' : '⬇ Générer la vidéo'}
       </button>
 
-      {busy && (
-        <div className="progress" role="progressbar" aria-valuenow={Math.round(job!.progress * 100)}>
-          <div style={{ width: `${Math.max(2, job!.progress * 100)}%` }} />
-          <span>{job!.status === 'queued' ? 'En attente…' : `${Math.round(job!.progress * 100)} %`}</span>
-        </div>
-      )}
+      {busy && <ProgressBar label={preparing ? 'Préparation de l’export…' : job?.status === 'queued' ? 'En attente…' : 'Rendu de la vidéo'}
+        value={preparing ? undefined : job?.progress} />}
 
       {(error || job?.status === 'error') && <p className="error">Échec du rendu : {error || job?.error}</p>}
 

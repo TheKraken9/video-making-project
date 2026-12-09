@@ -2029,3 +2029,31 @@ select {
   .montage-workbench:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
   .montage-rail, .montage-inspector { border-inline: 0; }
 }
+
+.task-progress { width: 100%; min-width: 0; margin-block: 8px; }
+.task-progress-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--muted);
+  font-size: var(--font-compact);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.task-progress progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin-top: 5px;
+  accent-color: var(--accent);
+  border: none;
+  border-radius: 999px;
+}
+.task-progress progress[value] { appearance: none; background: var(--panel-2); }
+.task-progress progress[value]::-webkit-progress-bar { background: var(--panel-2); border-radius: 999px; }
+.task-progress progress[value]::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
+.task-progress progress[value]::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+.task-progress.compact { margin: 4px 0 7px; }
+.task-progress.compact progress { height: 4px; }
+.explorer-status > div { width: 100%; min-width: 0; }
